@@ -33,7 +33,10 @@ let ArticlesService = class ArticlesService {
         if (params.search) {
             where.OR = [
                 { title: { contains: params.search, mode: 'insensitive' } },
+                { titleBn: { contains: params.search, mode: 'insensitive' } },
                 { summary: { contains: params.search, mode: 'insensitive' } },
+                { summaryBn: { contains: params.search, mode: 'insensitive' } },
+                { content: { contains: params.search, mode: 'insensitive' } },
             ];
         }
         const [articles, total] = await Promise.all([
