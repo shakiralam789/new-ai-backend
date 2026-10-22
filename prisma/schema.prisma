@@ -1,0 +1,616 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Identity & Personalization ──────────────────────────────────────────────
+
+enum UserRole {
+  USER
+  EDITOR
+  ADMIN
+}
+
+enum AnalysisDepth {
+  BRIEF
+  STANDARD
+  DEEP
+}
+
+enum PreferredLanguage {
+  ENGLISH
+  BANGLA
+  MIXED
+}
+
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  passwordHash   String   @map("password_hash")
+  name           String?
+  role           UserRole @default(USER)
+  isActive       Boolean  @default(true) @map("is_active")
+  onboardingDone Boolean  @default(false) @map("onboarding_done")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  profile       UserProfile?
+  preferences   UserPreference?
+  interests     UserInterest[]
+  followedEntities FollowedEntity[]
+  followedKeywords FollowedKeyword[]
+  interestScores UserInterestScore[]
+  feedback      UserFeedback[]
+  savedArticles SavedArticle[]
+  readingEvents ReadingEvent[]
+  watchlists    Watchlist[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+model UserProfile {
+  id             String  @id @default(uuid())
+  userId         String  @unique @map("user_id")
+  profession     String?
+  industry       String?
+  company        String?
+  location       String?
+  bio            String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model UserPreference {
+  id                    String           @id @default(uuid())
+  userId                String           @unique @map("user_id")
+  preferredLanguage     PreferredLanguage @default(ENGLISH) @map("preferred_language")
+  analysisDepth         AnalysisDepth    @default(STANDARD) @map("analysis_depth")
+  notificationFrequency String           @default("daily") @map("notification_frequency")
+  geographicCoverage    String[]         @default(["bangladesh"]) @map("geographic_coverage")
+  quietHoursStart       String?          @map("quiet_hours_start")
+  quietHoursEnd         String?          @map("quiet_hours_end")
+  darkMode              Boolean          @default(false) @map("dark_mode")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preferences")
+}
+
+model InterestCategory {
+  id          String @id @default(uuid())
+  slug        String @unique
+  nameEn      String @map("name_en")
+  nameBn      String @map("name_bn")
+  description String?
+  icon        String?
+  sortOrder   Int    @default(0) @map("sort_order")
+  isActive    Boolean @default(true) @map("is_active")
+
+  userInterests  UserInterest[]
+  interestScores UserInterestScore[]
+
+  @@map("interest_categories")
+}
+
+model UserInterest {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  categoryId String   @map("category_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category InterestCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId])
+  @@map("user_interests")
+}
+
+model FollowedEntity {
+  id         String   @id @default(uuid())
+  userId     String   @map("user_id")
+  entityType String   @map("entity_type") // company, institution, project, indicator
+  entityName String   @map("entity_name")
+  entitySlug String   @map("entity_slug")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, entityType, entitySlug])
+  @@index([entityType, entitySlug])
+  @@map("followed_entities")
+}
+
+model FollowedKeyword {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  keyword   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, keyword])
+  @@map("followed_keywords")
+}
+
+model UserInterestScore {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  categoryId      String   @map("category_id")
+  explicitScore   Float    @default(0) @map("explicit_score")
+  behavioralScore Float    @default(0) @map("behavioral_score")
+  combinedScore   Float    @default(0) @map("combined_score")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category InterestCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, categoryId])
+  @@map("user_interest_scores")
+}
+
+enum FeedbackType {
+  RELEVANT
+  IRRELEVANT
+  MORE_LIKE_THIS
+  LESS_LIKE_THIS
+}
+
+model UserFeedback {
+  id        String       @id @default(uuid())
+  userId    String       @map("user_id")
+  articleId String       @map("article_id")
+  type      FeedbackType
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, articleId, type])
+  @@map("user_feedback")
+}
+
+model SavedArticle {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  articleId String   @map("article_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, articleId])
+  @@map("saved_articles")
+}
+
+model ReadingEvent {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  articleId    String   @map("article_id")
+  durationSecs Int?     @map("duration_secs")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("reading_events")
+}
+
+// ─── News Sources ────────────────────────────────────────────────────────────
+
+enum SourceCategory {
+  NEWSPAPER
+  WIRE_SERVICE
+  GOVERNMENT
+  CENTRAL_BANK
+  STATISTICS
+  REGULATORY
+  INTERNATIONAL_ORG
+  RESEARCH
+  TRADE_BODY
+}
+
+enum IngestionMethod {
+  RSS
+  API
+  WEB_SCRAPE
+  MANUAL
+}
+
+model NewsSource {
+  id                String          @id @default(uuid())
+  name              String
+  domain            String          @unique
+  country           String          @default("BD")
+  language          String          @default("en")
+  category          SourceCategory
+  topicCoverage     String[]        @default([]) @map("topic_coverage")
+  reliabilityRating Int             @default(70) @map("reliability_rating") // 0-100
+  reliabilityNotes  String?         @map("reliability_notes")
+  ingestionMethod   IngestionMethod @map("ingestion_method")
+  feedUrl           String?         @map("feed_url")
+  apiEndpoint       String?         @map("api_endpoint")
+  isEnabled         Boolean         @default(true) @map("is_enabled")
+  fetchIntervalMins Int             @default(60) @map("fetch_interval_mins")
+  lastFetchAt       DateTime?       @map("last_fetch_at")
+  lastFetchError    String?         @map("last_fetch_error")
+  accessNotes       String?         @map("access_notes")
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  articles  Article[]
+  fetchRuns SourceFetchRun[]
+
+  @@map("news_sources")
+}
+
+model SourceFetchRun {
+  id            String    @id @default(uuid())
+  sourceId      String    @map("source_id")
+  startedAt     DateTime  @default(now()) @map("started_at")
+  completedAt   DateTime? @map("completed_at")
+  status        String    @default("running") // running, success, failed
+  articlesFound Int       @default(0) @map("articles_found")
+  articlesNew   Int       @default(0) @map("articles_new")
+  errorMessage  String?   @map("error_message")
+
+  source NewsSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, startedAt])
+  @@map("source_fetch_runs")
+}
+
+// ─── Articles ────────────────────────────────────────────────────────────────
+
+enum ArticleStatus {
+  PENDING
+  PROCESSING
+  PUBLISHED
+  REJECTED
+  FAILED
+}
+
+model Article {
+  id              String        @id @default(uuid())
+  sourceId        String        @map("source_id")
+  canonicalUrl    String        @unique @map("canonical_url")
+  originalUrl     String        @map("original_url")
+  title           String
+  titleBn         String?       @map("title_bn")
+  author          String?
+  summary         String?
+  summaryBn       String?       @map("summary_bn")
+  content         String?       // Permitted extracted text
+  imageUrl        String?       @map("image_url")
+  language        String        @default("en")
+  publishedAt     DateTime?     @map("published_at")
+  ingestedAt      DateTime      @default(now()) @map("ingested_at")
+  status          ArticleStatus @default(PENDING)
+  nationalScore   Int           @default(0) @map("national_score") // 0-100
+  freshnessScore  Int           @default(100) @map("freshness_score") // 0-100, decays
+  qualityScore    Int           @default(0) @map("quality_score") // 0-100
+  isDuplicate     Boolean       @default(false) @map("is_duplicate")
+  duplicateOfId   String?       @map("duplicate_of_id")
+  processingError String?       @map("processing_error")
+  modelVersion    String?       @map("model_version")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  source          NewsSource          @relation(fields: [sourceId], references: [id])
+  topics          ArticleTopic[]
+  entities        ArticleEntity[]
+  analyses        ArticleAnalysis[]
+  savedBy         SavedArticle[]
+  feedback        UserFeedback[]
+  readingEvents   ReadingEvent[]
+  clusterArticles StoryClusterArticle[]
+
+  @@index([publishedAt])
+  @@index([status])
+  @@index([sourceId, publishedAt])
+  @@index([nationalScore])
+  @@map("articles")
+}
+
+model ArticleTopic {
+  id         String @id @default(uuid())
+  articleId  String @map("article_id")
+  topic      String
+  confidence Float  @default(0.5)
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([articleId, topic])
+  @@index([topic])
+  @@map("article_topics")
+}
+
+model ArticleEntity {
+  id         String @id @default(uuid())
+  articleId  String @map("article_id")
+  entityType String @map("entity_type") // person, organization, location, project
+  entityName String @map("entity_name")
+  confidence Float  @default(0.5)
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@index([entityType, entityName])
+  @@map("article_entities")
+}
+
+// ─── Analysis ────────────────────────────────────────────────────────────────
+
+model ArticleAnalysis {
+  id                    String   @id @default(uuid())
+  articleId             String   @map("article_id")
+  whatChanged            String?  @map("what_changed")
+  whyItMatters          String?  @map("why_it_matters")
+  bdImplications        String?  @map("bd_implications")
+  firstOrderEffects     String[] @default([]) @map("first_order_effects")
+  secondOrderEffects    String[] @default([]) @map("second_order_effects")
+  risks                 String[] @default([])
+  opportunities         String[] @default([])
+  timeHorizon           String?  @map("time_horizon")
+  confidenceLevel       String?  @map("confidence_level") // high, medium, low
+  missingInfo           String[] @default([]) @map("missing_info")
+  uncertainties         String[] @default([])
+  alternativeExplanations String[] @default([]) @map("alternative_explanations")
+  whatToMonitor         String[] @default([]) @map("what_to_monitor")
+  modelVersion          String?  @map("model_version")
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  article  Article           @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  evidence AnalysisEvidence[]
+
+  @@map("article_analyses")
+}
+
+model AnalysisEvidence {
+  id         String @id @default(uuid())
+  analysisId String @map("analysis_id")
+  claim      String
+  evidence   String
+  sourceUrl  String? @map("source_url")
+  evidenceType String @default("reported_claim") @map("evidence_type")
+  // confirmed_fact, reported_claim, official_announcement, estimate, forecast, ai_interpretation
+
+  analysis ArticleAnalysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@map("analysis_evidence")
+}
+
+// ─── Story Clusters ──────────────────────────────────────────────────────────
+
+model StoryCluster {
+  id          String   @id @default(uuid())
+  title       String
+  summary     String?
+  isActive    Boolean  @default(true) @map("is_active")
+  firstSeenAt DateTime @default(now()) @map("first_seen_at")
+  lastUpdatedAt DateTime @default(now()) @map("last_updated_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  articles StoryClusterArticle[]
+
+  @@map("story_clusters")
+}
+
+model StoryClusterArticle {
+  id        String @id @default(uuid())
+  clusterId String @map("cluster_id")
+  articleId String @map("article_id")
+
+  cluster StoryCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  article Article      @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@unique([clusterId, articleId])
+  @@map("story_cluster_articles")
+}
+
+// ─── Intelligence Reports ────────────────────────────────────────────────────
+
+enum ReportType {
+  DAILY
+  MONTHLY
+  WEEKLY
+}
+
+model IntelligenceReport {
+  id          String     @id @default(uuid())
+  type        ReportType
+  reportDate  DateTime   @map("report_date")
+  title       String
+  contentJson Json       @map("content_json")
+  isPublished Boolean    @default(false) @map("is_published")
+  publishedAt DateTime?  @map("published_at")
+  modelVersion String?   @map("model_version")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  items ReportItem[]
+
+  @@unique([type, reportDate])
+  @@map("intelligence_reports")
+}
+
+model ReportItem {
+  id        String @id @default(uuid())
+  reportId  String @map("report_id")
+  section   String
+  headline  String
+  summary   String
+  whyItMatters String? @map("why_it_matters")
+  label     String? // fact, trend, interpretation, risk, opportunity
+  sourceUrl String? @map("source_url")
+  sortOrder Int    @default(0) @map("sort_order")
+
+  report IntelligenceReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@map("report_items")
+}
+
+// ─── Forecasts ───────────────────────────────────────────────────────────────
+
+enum ForecastStatus {
+  ACTIVE
+  STRENGTHENING
+  WEAKENING
+  CONFIRMED
+  DISCONFIRMED
+  UNRESOLVED
+  EXPIRED
+}
+
+model ForecastScenario {
+  id                  String         @id @default(uuid())
+  title               String
+  description         String
+  evidence            String[]       @default([])
+  timeHorizon         String         @map("time_horizon") // 7d, 30d, 90d, 12m
+  qualitativeProbability String?     @map("qualitative_probability")
+  confidenceLevel     String?        @map("confidence_level")
+  affectedSectors     String[]       @default([]) @map("affected_sectors")
+  leadingIndicators   String[]       @default([]) @map("leading_indicators")
+  confirmationSignals String[]       @default([]) @map("confirmation_signals")
+  disconfirmationSignals String[]    @default([]) @map("disconfirmation_signals")
+  status              ForecastStatus @default(ACTIVE)
+  modelVersion        String?        @map("model_version")
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
+
+  updates ForecastUpdate[]
+
+  @@map("forecast_scenarios")
+}
+
+model ForecastUpdate {
+  id         String   @id @default(uuid())
+  scenarioId String   @map("scenario_id")
+  note       String
+  newStatus  String?  @map("new_status")
+  evidence   String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  scenario ForecastScenario @relation(fields: [scenarioId], references: [id], onDelete: Cascade)
+
+  @@map("forecast_updates")
+}
+
+// ─── Economic Indicators ─────────────────────────────────────────────────────
+
+model EconomicIndicator {
+  id          String  @id @default(uuid())
+  slug        String  @unique
+  name        String
+  nameBn      String? @map("name_bn")
+  unit        String
+  category    String  // inflation, gdp, trade, banking, employment, energy, etc.
+  source      String
+  methodology String?
+  isActive    Boolean @default(true) @map("is_active")
+
+  observations IndicatorObservation[]
+
+  @@map("economic_indicators")
+}
+
+model IndicatorObservation {
+  id              String    @id @default(uuid())
+  indicatorId     String    @map("indicator_id")
+  value           Float
+  referencePeriod String    @map("reference_period") // e.g. "2024-Q3", "2024-10"
+  publicationDate DateTime  @map("publication_date")
+  previousValue   Float?    @map("previous_value")
+  direction       String?   // up, down, stable
+  interpretation  String?
+  isRevised       Boolean   @default(false) @map("is_revised")
+  sourceUrl       String?   @map("source_url")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  indicator EconomicIndicator @relation(fields: [indicatorId], references: [id], onDelete: Cascade)
+
+  @@unique([indicatorId, referencePeriod])
+  @@index([indicatorId, publicationDate])
+  @@map("indicator_observations")
+}
+
+// ─── Watchlists ──────────────────────────────────────────────────────────────
+
+model Watchlist {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items WatchlistItem[]
+
+  @@map("watchlists")
+}
+
+model WatchlistItem {
+  id          String @id @default(uuid())
+  watchlistId String @map("watchlist_id")
+  itemType    String @map("item_type") // topic, company, indicator, keyword, scenario
+  itemValue   String @map("item_value")
+  itemLabel   String @map("item_label")
+
+  watchlist Watchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+
+  @@unique([watchlistId, itemType, itemValue])
+  @@map("watchlist_items")
+}
+
+// ─── Notifications ───────────────────────────────────────────────────────────
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  title     String
+  body      String
+  link      String?
+  severity  String   @default("info") // info, important, critical
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
+}
+
+// ─── Operations ──────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  details   Json?
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@index([entity, entityId])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  id    String @id @default(uuid())
+  key   String @unique
+  value Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}

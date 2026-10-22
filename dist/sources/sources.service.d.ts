@@ -1,0 +1,81 @@
+import { PrismaService } from '../prisma/prisma.service.js';
+export declare class SourcesService {
+    private readonly prisma;
+    constructor(prisma: PrismaService);
+    findAll(params?: {
+        enabled?: boolean;
+        category?: string;
+    }): Promise<{
+        name: string;
+        id: string;
+        createdAt: Date;
+        updatedAt: Date;
+        category: import("@prisma/client").$Enums.SourceCategory;
+        isEnabled: boolean;
+        domain: string;
+        country: string;
+        language: string;
+        topicCoverage: string[];
+        reliabilityRating: number;
+        reliabilityNotes: string | null;
+        ingestionMethod: import("@prisma/client").$Enums.IngestionMethod;
+        feedUrl: string | null;
+        apiEndpoint: string | null;
+        fetchIntervalMins: number;
+        lastFetchAt: Date | null;
+        lastFetchError: string | null;
+        accessNotes: string | null;
+    }[]>;
+    findById(id: string): Promise<{
+        name: string;
+        id: string;
+        createdAt: Date;
+        updatedAt: Date;
+        category: import("@prisma/client").$Enums.SourceCategory;
+        isEnabled: boolean;
+        domain: string;
+        country: string;
+        language: string;
+        topicCoverage: string[];
+        reliabilityRating: number;
+        reliabilityNotes: string | null;
+        ingestionMethod: import("@prisma/client").$Enums.IngestionMethod;
+        feedUrl: string | null;
+        apiEndpoint: string | null;
+        fetchIntervalMins: number;
+        lastFetchAt: Date | null;
+        lastFetchError: string | null;
+        accessNotes: string | null;
+    }>;
+    update(id: string, data: Record<string, unknown>): Promise<{
+        name: string;
+        id: string;
+        createdAt: Date;
+        updatedAt: Date;
+        category: import("@prisma/client").$Enums.SourceCategory;
+        isEnabled: boolean;
+        domain: string;
+        country: string;
+        language: string;
+        topicCoverage: string[];
+        reliabilityRating: number;
+        reliabilityNotes: string | null;
+        ingestionMethod: import("@prisma/client").$Enums.IngestionMethod;
+        feedUrl: string | null;
+        apiEndpoint: string | null;
+        fetchIntervalMins: number;
+        lastFetchAt: Date | null;
+        lastFetchError: string | null;
+        accessNotes: string | null;
+    }>;
+    getSourceHealth(): Promise<{
+        isStale: boolean;
+        hasError: boolean;
+        name: string;
+        id: string;
+        domain: string;
+        fetchIntervalMins: number;
+        lastFetchAt: Date | null;
+        lastFetchError: string | null;
+    }[]>;
+}

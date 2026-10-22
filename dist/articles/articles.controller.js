@@ -1,0 +1,121 @@
+var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
+    var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
+    if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
+    else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
+    return c > 3 && r && Object.defineProperty(target, key, r), r;
+};
+var __metadata = (this && this.__metadata) || function (k, v) {
+    if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
+};
+var __param = (this && this.__param) || function (paramIndex, decorator) {
+    return function (target, key) { decorator(target, key, paramIndex); }
+};
+import { Controller, Get, Post, Delete, Param, Query, Body, HttpCode, HttpStatus, } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { ArticlesService } from './articles.service.js';
+import { CurrentUser, Public } from '../common/decorators/index.js';
+let ArticlesController = class ArticlesController {
+    articlesService;
+    constructor(articlesService) {
+        this.articlesService = articlesService;
+    }
+    async findAll(page, limit, status, topic, sourceId, search) {
+        return this.articlesService.findAll({
+            page: page ? parseInt(page, 10) : 1,
+            limit: limit ? parseInt(limit, 10) : 20,
+            status: status || 'PUBLISHED',
+            topic,
+            sourceId,
+            search,
+        });
+    }
+    async findOne(id) {
+        return this.articlesService.findById(id);
+    }
+    async save(userId, articleId) {
+        return this.articlesService.saveArticle(userId, articleId);
+    }
+    async unsave(userId, articleId) {
+        return this.articlesService.unsaveArticle(userId, articleId);
+    }
+    async feedback(userId, articleId, body) {
+        return this.articlesService.addFeedback(userId, articleId, body.type);
+    }
+    async recordRead(userId, articleId, body) {
+        return this.articlesService.recordReading(userId, articleId, body.durationSecs);
+    }
+};
+__decorate([
+    Public(),
+    Get(),
+    ApiOperation({ summary: 'List articles with pagination, filtering, and search' }),
+    __param(0, Query('page')),
+    __param(1, Query('limit')),
+    __param(2, Query('status')),
+    __param(3, Query('topic')),
+    __param(4, Query('sourceId')),
+    __param(5, Query('search')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String, String, String, String, String]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "findAll", null);
+__decorate([
+    Public(),
+    Get(':id'),
+    ApiOperation({ summary: 'Get article by ID with analysis' }),
+    __param(0, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "findOne", null);
+__decorate([
+    Post(':id/save'),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Save/bookmark an article' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "save", null);
+__decorate([
+    Delete(':id/save'),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Remove saved article' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "unsave", null);
+__decorate([
+    Post(':id/feedback'),
+    HttpCode(HttpStatus.OK),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Submit feedback on an article' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Param('id')),
+    __param(2, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String, Object]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "feedback", null);
+__decorate([
+    Post(':id/read'),
+    HttpCode(HttpStatus.OK),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Record reading event' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Param('id')),
+    __param(2, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String, Object]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "recordRead", null);
+ArticlesController = __decorate([
+    ApiTags('Articles'),
+    Controller('api/v1/articles'),
+    __metadata("design:paramtypes", [ArticlesService])
+], ArticlesController);
+export { ArticlesController };
+//# sourceMappingURL=articles.controller.js.map

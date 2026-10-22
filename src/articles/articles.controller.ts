@@ -1,0 +1,85 @@
+import {
+  Controller, Get, Post, Delete, Param, Query, Body,
+  HttpCode, HttpStatus,
+} from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { ArticlesService } from './articles.service.js';
+import { CurrentUser, Public } from '../common/decorators/index.js';
+
+@ApiTags('Articles')
+@Controller('api/v1/articles')
+export class ArticlesController {
+  constructor(private readonly articlesService: ArticlesService) {}
+
+  @Public()
+  @Get()
+  @ApiOperation({ summary: 'List articles with pagination, filtering, and search' })
+  async findAll(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('status') status?: string,
+    @Query('topic') topic?: string,
+    @Query('sourceId') sourceId?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.articlesService.findAll({
+      page: page ? parseInt(page, 10) : 1,
+      limit: limit ? parseInt(limit, 10) : 20,
+      status: status || 'PUBLISHED',
+      topic,
+      sourceId,
+      search,
+    });
+  }
+
+  @Public()
+  @Get(':id')
+  @ApiOperation({ summary: 'Get article by ID with analysis' })
+  async findOne(@Param('id') id: string) {
+    return this.articlesService.findById(id);
+  }
+
+  @Post(':id/save')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Save/bookmark an article' })
+  async save(
+    @CurrentUser('id') userId: string,
+    @Param('id') articleId: string,
+  ) {
+    return this.articlesService.saveArticle(userId, articleId);
+  }
+
+  @Delete(':id/save')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Remove saved article' })
+  async unsave(
+    @CurrentUser('id') userId: string,
+    @Param('id') articleId: string,
+  ) {
+    return this.articlesService.unsaveArticle(userId, articleId);
+  }
+
+  @Post(':id/feedback')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Submit feedback on an article' })
+  async feedback(
+    @CurrentUser('id') userId: string,
+    @Param('id') articleId: string,
+    @Body() body: { type: string },
+  ) {
+    return this.articlesService.addFeedback(userId, articleId, body.type);
+  }
+
+  @Post(':id/read')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Record reading event' })
+  async recordRead(
+    @CurrentUser('id') userId: string,
+    @Param('id') articleId: string,
+    @Body() body: { durationSecs?: number },
+  ) {
+    return this.articlesService.recordReading(userId, articleId, body.durationSecs);
+  }
+}

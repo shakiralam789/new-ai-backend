@@ -1,0 +1,42 @@
+import { Controller, Get, Put, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { InterestsService } from './interests.service.js';
+import { CurrentUser, Public } from '../common/decorators/index.js';
+
+@ApiTags('Interests')
+@Controller('api/v1')
+export class InterestsController {
+  constructor(private readonly interestsService: InterestsService) {}
+
+  @Public()
+  @Get('interests/categories')
+  @ApiOperation({ summary: 'Get all interest categories' })
+  async getCategories() {
+    return this.interestsService.getAllCategories();
+  }
+
+  @Get('users/me/interests')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get current user interests' })
+  async getMyInterests(@CurrentUser('id') userId: string) {
+    return this.interestsService.getUserInterests(userId);
+  }
+
+  @Put('users/me/interests')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Set user interests (replaces all)' })
+  async setMyInterests(
+    @CurrentUser('id') userId: string,
+    @Body() body: { categoryIds: string[] },
+  ) {
+    return this.interestsService.setUserInterests(userId, body.categoryIds);
+  }
+
+  @Post('users/me/interests/reset')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Reset all learned and selected interests' })
+  async resetMyInterests(@CurrentUser('id') userId: string) {
+    return this.interestsService.resetUserInterests(userId);
+  }
+}

@@ -1,0 +1,78 @@
+var __decorate = (this && this.__decorate) || function (decorators, target, key, desc) {
+    var c = arguments.length, r = c < 3 ? target : desc === null ? desc = Object.getOwnPropertyDescriptor(target, key) : desc, d;
+    if (typeof Reflect === "object" && typeof Reflect.decorate === "function") r = Reflect.decorate(decorators, target, key, desc);
+    else for (var i = decorators.length - 1; i >= 0; i--) if (d = decorators[i]) r = (c < 3 ? d(r) : c > 3 ? d(target, key, r) : d(target, key)) || r;
+    return c > 3 && r && Object.defineProperty(target, key, r), r;
+};
+var __metadata = (this && this.__metadata) || function (k, v) {
+    if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
+};
+var __param = (this && this.__param) || function (paramIndex, decorator) {
+    return function (target, key) { decorator(target, key, paramIndex); }
+};
+import { Controller, Get, Put, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { InterestsService } from './interests.service.js';
+import { CurrentUser, Public } from '../common/decorators/index.js';
+let InterestsController = class InterestsController {
+    interestsService;
+    constructor(interestsService) {
+        this.interestsService = interestsService;
+    }
+    async getCategories() {
+        return this.interestsService.getAllCategories();
+    }
+    async getMyInterests(userId) {
+        return this.interestsService.getUserInterests(userId);
+    }
+    async setMyInterests(userId, body) {
+        return this.interestsService.setUserInterests(userId, body.categoryIds);
+    }
+    async resetMyInterests(userId) {
+        return this.interestsService.resetUserInterests(userId);
+    }
+};
+__decorate([
+    Public(),
+    Get('interests/categories'),
+    ApiOperation({ summary: 'Get all interest categories' }),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "getCategories", null);
+__decorate([
+    Get('users/me/interests'),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Get current user interests' }),
+    __param(0, CurrentUser('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "getMyInterests", null);
+__decorate([
+    Put('users/me/interests'),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Set user interests (replaces all)' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "setMyInterests", null);
+__decorate([
+    Post('users/me/interests/reset'),
+    HttpCode(HttpStatus.OK),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Reset all learned and selected interests' }),
+    __param(0, CurrentUser('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "resetMyInterests", null);
+InterestsController = __decorate([
+    ApiTags('Interests'),
+    Controller('api/v1'),
+    __metadata("design:paramtypes", [InterestsService])
+], InterestsController);
+export { InterestsController };
+//# sourceMappingURL=interests.controller.js.map
