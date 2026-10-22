@@ -10,14 +10,21 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Get, Patch, Body } from '@nestjs/common';
+import { Controller, Get, Patch, Body, Param, Query, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
-import { CurrentUser } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
+import { UserRole } from '@prisma/client';
 let UsersController = class UsersController {
     usersService;
     constructor(usersService) {
         this.usersService = usersService;
+    }
+    async getMyProfile(userId) {
+        return this.usersService.getUserProfile(userId);
+    }
+    async updateMyProfile(userId, body) {
+        return this.usersService.updateProfile(userId, body);
     }
     async getPreferences(userId) {
         return this.usersService.getPreferences(userId);
@@ -25,15 +32,41 @@ let UsersController = class UsersController {
     async updatePreferences(userId, body) {
         return this.usersService.updatePreferences(userId, body);
     }
-    async getProfile(userId) {
-        return this.usersService.getProfile(userId);
+    async getUserProfile(id) {
+        return this.usersService.getUserProfile(id);
     }
-    async updateProfile(userId, body) {
-        return this.usersService.updateProfile(userId, body);
+    async getAdminUsers(search, role, limit, offset) {
+        return this.usersService.findAllUsers({ search, role, limit, offset });
+    }
+    async getAdminUserById(id) {
+        return this.usersService.getUserProfile(id);
+    }
+    async updateRole(id, role) {
+        return this.usersService.updateUserRole(id, role);
+    }
+    async updateStatus(id, isActive) {
+        return this.usersService.updateUserStatus(id, isActive);
     }
 };
 __decorate([
-    Get('preferences'),
+    Get('users/me/profile'),
+    ApiOperation({ summary: 'Get current user profile with dossier and interests' }),
+    __param(0, CurrentUser('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "getMyProfile", null);
+__decorate([
+    Patch('users/me/profile'),
+    ApiOperation({ summary: 'Update current user profile and dossier' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "updateMyProfile", null);
+__decorate([
+    Get('users/me/preferences'),
     ApiOperation({ summary: 'Get current user preferences' }),
     __param(0, CurrentUser('id')),
     __metadata("design:type", Function),
@@ -41,7 +74,7 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "getPreferences", null);
 __decorate([
-    Patch('preferences'),
+    Patch('users/me/preferences'),
     ApiOperation({ summary: 'Update user preferences' }),
     __param(0, CurrentUser('id')),
     __param(1, Body()),
@@ -50,26 +83,59 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "updatePreferences", null);
 __decorate([
-    Get('profile'),
-    ApiOperation({ summary: 'Get current user profile' }),
-    __param(0, CurrentUser('id')),
+    Public(),
+    Get('users/profile/:id'),
+    ApiOperation({ summary: 'Get user profile by ID' }),
+    __param(0, Param('id')),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [String]),
     __metadata("design:returntype", Promise)
-], UsersController.prototype, "getProfile", null);
+], UsersController.prototype, "getUserProfile", null);
 __decorate([
-    Patch('profile'),
-    ApiOperation({ summary: 'Update user profile' }),
-    __param(0, CurrentUser('id')),
-    __param(1, Body()),
+    Get('admin/users'),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Get all users with search, role filters, and stats' }),
+    __param(0, Query('search')),
+    __param(1, Query('role')),
+    __param(2, Query('limit')),
+    __param(3, Query('offset')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, String, Number, Number]),
     __metadata("design:returntype", Promise)
-], UsersController.prototype, "updateProfile", null);
+], UsersController.prototype, "getAdminUsers", null);
+__decorate([
+    Get('admin/users/:id'),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Get detailed user profile' }),
+    __param(0, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "getAdminUserById", null);
+__decorate([
+    Patch('admin/users/:id/role'),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Update user role (USER, EDITOR, ADMIN)' }),
+    __param(0, Param('id')),
+    __param(1, Body('role')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "updateRole", null);
+__decorate([
+    Patch('admin/users/:id/status'),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Toggle active/suspended user status' }),
+    __param(0, Param('id')),
+    __param(1, Body('isActive')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Boolean]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "updateStatus", null);
 UsersController = __decorate([
     ApiTags('Users'),
     ApiBearerAuth(),
-    Controller('api/v1/users/me'),
+    Controller('api/v1'),
     __metadata("design:paramtypes", [UsersService])
 ], UsersController);
 export { UsersController };

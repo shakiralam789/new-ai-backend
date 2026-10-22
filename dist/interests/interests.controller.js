@@ -10,10 +10,10 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Get, Put, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Put, Post, Patch, Delete, Body, Param, HttpCode, HttpStatus, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InterestsService } from './interests.service.js';
-import { CurrentUser, Public } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
 let InterestsController = class InterestsController {
     interestsService;
     constructor(interestsService) {
@@ -21,6 +21,18 @@ let InterestsController = class InterestsController {
     }
     async getCategories() {
         return this.interestsService.getAllCategories();
+    }
+    async getAdminCategories() {
+        return this.interestsService.getAllAdminCategories();
+    }
+    async createCategory(body) {
+        return this.interestsService.createCategory(body);
+    }
+    async updateCategory(id, body) {
+        return this.interestsService.updateCategory(id, body);
+    }
+    async deleteCategory(id) {
+        return this.interestsService.deleteCategory(id);
     }
     async getMyInterests(userId) {
         return this.interestsService.getUserInterests(userId);
@@ -35,11 +47,51 @@ let InterestsController = class InterestsController {
 __decorate([
     Public(),
     Get('interests/categories'),
-    ApiOperation({ summary: 'Get all interest categories' }),
+    ApiOperation({ summary: 'Get all active interest categories' }),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", []),
     __metadata("design:returntype", Promise)
 ], InterestsController.prototype, "getCategories", null);
+__decorate([
+    Get('admin/interests'),
+    ApiBearerAuth(),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Admin: Get all interest categories with stats' }),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "getAdminCategories", null);
+__decorate([
+    Post('admin/interests'),
+    ApiBearerAuth(),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Admin: Create new interest category' }),
+    __param(0, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "createCategory", null);
+__decorate([
+    Patch('admin/interests/:id'),
+    ApiBearerAuth(),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Admin: Update existing interest category' }),
+    __param(0, Param('id')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "updateCategory", null);
+__decorate([
+    Delete('admin/interests/:id'),
+    ApiBearerAuth(),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Admin: Delete interest category' }),
+    __param(0, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "deleteCategory", null);
 __decorate([
     Get('users/me/interests'),
     ApiBearerAuth(),

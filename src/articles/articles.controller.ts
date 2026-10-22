@@ -32,6 +32,20 @@ export class ArticlesController {
     });
   }
 
+  @Get('feed')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get AI personalized feed matching user interests' })
+  async getFeed(
+    @CurrentUser('id') userId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.articlesService.getPersonalizedFeed(userId, {
+      page: page ? parseInt(page, 10) : 1,
+      limit: limit ? parseInt(limit, 10) : 30,
+    });
+  }
+
   @Public()
   @Get(':id')
   @ApiOperation({ summary: 'Get article by ID with analysis' })

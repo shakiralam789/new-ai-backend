@@ -91,7 +91,10 @@ let AuthService = class AuthService {
         if (!user) {
             throw new UnauthorizedException('User not found');
         }
-        return user;
+        return {
+            ...user,
+            user,
+        };
     }
     async validateUser(userId) {
         const user = await this.prisma.user.findUnique({

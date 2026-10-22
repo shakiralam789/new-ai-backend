@@ -102,7 +102,10 @@ export class AuthService {
       throw new UnauthorizedException('User not found');
     }
 
-    return user;
+    return {
+      ...user,
+      user,
+    };
   }
 
   async validateUser(userId: string) {

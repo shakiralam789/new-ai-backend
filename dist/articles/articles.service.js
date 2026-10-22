@@ -23,6 +23,13 @@ let ArticlesService = class ArticlesService {
             where.status = params.status;
         if (params.sourceId)
             where.sourceId = params.sourceId;
+        if (params.topic && params.topic !== 'all') {
+            where.topics = {
+                some: {
+                    topic: params.topic,
+                },
+            };
+        }
         if (params.search) {
             where.OR = [
                 { title: { contains: params.search, mode: 'insensitive' } },
@@ -50,6 +57,82 @@ let ArticlesService = class ArticlesService {
                 page,
                 limit,
                 totalPages: Math.ceil(total / limit),
+            },
+        };
+    }
+    async getPersonalizedFeed(userId, params) {
+        const page = params.page || 1;
+        const limit = Math.min(params.limit || 30, 100);
+        const skip = (page - 1) * limit;
+        const userInterests = await this.prisma.userInterest.findMany({
+            where: { userId },
+            include: { category: true },
+        });
+        const userInterestSlugs = userInterests.map((ui) => ui.category.slug);
+        const where = {
+            status: 'PUBLISHED',
+        };
+        if (userInterestSlugs.length > 0) {
+            where.topics = {
+                some: {
+                    topic: { in: userInterestSlugs },
+                },
+            };
+        }
+        let [articles, total] = await Promise.all([
+            this.prisma.article.findMany({
+                where,
+                skip,
+                take: limit,
+                orderBy: [{ publishedAt: 'desc' }, { nationalScore: 'desc' }],
+                include: {
+                    source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                    topics: { select: { topic: true, confidence: true } },
+                    analyses: true,
+                },
+            }),
+            this.prisma.article.count({ where }),
+        ]);
+        if (articles.length < limit && userInterestSlugs.length > 0) {
+            const existingIds = articles.map((a) => a.id);
+            const remaining = limit - articles.length;
+            const fallbackArticles = await this.prisma.article.findMany({
+                where: {
+                    status: 'PUBLISHED',
+                    id: { notIn: existingIds },
+                },
+                take: remaining,
+                orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
+                include: {
+                    source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                    topics: { select: { topic: true, confidence: true } },
+                    analyses: true,
+                },
+            });
+            articles = [...articles, ...fallbackArticles];
+        }
+        const enriched = articles.map((art) => {
+            const matched = art.topics
+                .filter((t) => userInterestSlugs.includes(t.topic))
+                .map((t) => t.topic);
+            const isMatch = matched.length > 0;
+            return {
+                ...art,
+                isAiRecommended: isMatch,
+                matchedInterests: matched,
+                recommendationReason: isMatch
+                    ? `Matched your interest: ${matched.map((m) => m.replace(/-/g, ' ')).join(', ')}`
+                    : 'Trending Bangladesh Intelligence',
+            };
+        });
+        return {
+            data: enriched,
+            meta: {
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
+                userInterests: userInterestSlugs,
             },
         };
     }

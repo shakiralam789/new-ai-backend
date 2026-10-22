@@ -29,6 +29,12 @@ let ArticlesController = class ArticlesController {
             search,
         });
     }
+    async getFeed(userId, page, limit) {
+        return this.articlesService.getPersonalizedFeed(userId, {
+            page: page ? parseInt(page, 10) : 1,
+            limit: limit ? parseInt(limit, 10) : 30,
+        });
+    }
     async findOne(id) {
         return this.articlesService.findById(id);
     }
@@ -59,6 +65,17 @@ __decorate([
     __metadata("design:paramtypes", [String, String, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "findAll", null);
+__decorate([
+    Get('feed'),
+    ApiBearerAuth(),
+    ApiOperation({ summary: 'Get AI personalized feed matching user interests' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Query('page')),
+    __param(2, Query('limit')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String, String]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "getFeed", null);
 __decorate([
     Public(),
     Get(':id'),

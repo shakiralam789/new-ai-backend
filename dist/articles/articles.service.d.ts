@@ -11,21 +11,21 @@ export declare class ArticlesService {
         search?: string;
     }): Promise<{
         data: ({
+            topics: {
+                topic: string;
+                confidence: number;
+            }[];
             source: {
                 name: string;
                 id: string;
                 domain: string;
                 reliabilityRating: number;
             };
-            topics: {
-                topic: string;
-                confidence: number;
-            }[];
             analyses: {
                 id: string;
                 createdAt: Date;
-                modelVersion: string | null;
                 articleId: string;
+                modelVersion: string | null;
                 whatChanged: string | null;
                 whyItMatters: string | null;
                 bdImplications: string | null;
@@ -73,19 +73,89 @@ export declare class ArticlesService {
             totalPages: number;
         };
     }>;
-    findById(id: string): Promise<{
-        source: {
-            name: string;
+    getPersonalizedFeed(userId: string, params: {
+        page?: number;
+        limit?: number;
+    }): Promise<{
+        data: {
+            isAiRecommended: boolean;
+            matchedInterests: string[];
+            recommendationReason: string;
+            topics: {
+                topic: string;
+                confidence: number;
+            }[];
+            source: {
+                name: string;
+                id: string;
+                domain: string;
+                reliabilityRating: number;
+            };
+            analyses: {
+                id: string;
+                createdAt: Date;
+                articleId: string;
+                modelVersion: string | null;
+                whatChanged: string | null;
+                whyItMatters: string | null;
+                bdImplications: string | null;
+                firstOrderEffects: string[];
+                secondOrderEffects: string[];
+                risks: string[];
+                opportunities: string[];
+                timeHorizon: string | null;
+                confidenceLevel: string | null;
+                missingInfo: string[];
+                uncertainties: string[];
+                alternativeExplanations: string[];
+                whatToMonitor: string[];
+            }[];
             id: string;
-            domain: string;
-            reliabilityRating: number;
+            createdAt: Date;
+            updatedAt: Date;
+            summary: string | null;
+            language: string;
+            status: import("@prisma/client").$Enums.ArticleStatus;
+            sourceId: string;
+            title: string;
+            canonicalUrl: string;
+            originalUrl: string;
+            titleBn: string | null;
+            author: string | null;
+            summaryBn: string | null;
+            content: string | null;
+            imageUrl: string | null;
+            publishedAt: Date | null;
+            ingestedAt: Date;
+            nationalScore: number;
+            freshnessScore: number;
+            qualityScore: number;
+            isDuplicate: boolean;
+            duplicateOfId: string | null;
+            processingError: string | null;
+            modelVersion: string | null;
+        }[];
+        meta: {
+            total: number;
+            page: number;
+            limit: number;
+            totalPages: number;
+            userInterests: string[];
         };
+    }>;
+    findById(id: string): Promise<{
         topics: {
             id: string;
             articleId: string;
             topic: string;
             confidence: number;
         }[];
+        source: {
+            name: string;
+            id: string;
+            domain: string;
+            reliabilityRating: number;
+        };
         entities: {
             id: string;
             articleId: string;
@@ -105,8 +175,8 @@ export declare class ArticlesService {
         } & {
             id: string;
             createdAt: Date;
-            modelVersion: string | null;
             articleId: string;
+            modelVersion: string | null;
             whatChanged: string | null;
             whyItMatters: string | null;
             bdImplications: string | null;
@@ -158,14 +228,14 @@ export declare class ArticlesService {
     }>;
     getSavedArticles(userId: string, page?: number, limit?: number): Promise<{
         data: ({
+            topics: {
+                topic: string;
+            }[];
             source: {
                 name: string;
                 id: string;
                 domain: string;
             };
-            topics: {
-                topic: string;
-            }[];
         } & {
             id: string;
             createdAt: Date;

@@ -1,21 +1,54 @@
-import { Controller, Get, Patch, Body } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Patch,
+  Body,
+  Param,
+  Query,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
-import { CurrentUser } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
+import { UserRole } from '@prisma/client';
 
 @ApiTags('Users')
 @ApiBearerAuth()
-@Controller('api/v1/users/me')
+@Controller('api/v1')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
-  @Get('preferences')
+  // ─── Current User Endpoints ───────────────────────────────────────────────
+
+  @Get('users/me/profile')
+  @ApiOperation({ summary: 'Get current user profile with dossier and interests' })
+  async getMyProfile(@CurrentUser('id') userId: string) {
+    return this.usersService.getUserProfile(userId);
+  }
+
+  @Patch('users/me/profile')
+  @ApiOperation({ summary: 'Update current user profile and dossier' })
+  async updateMyProfile(
+    @CurrentUser('id') userId: string,
+    @Body()
+    body: {
+      name?: string;
+      profession?: string;
+      industry?: string;
+      company?: string;
+      location?: string;
+      bio?: string;
+    },
+  ) {
+    return this.usersService.updateProfile(userId, body);
+  }
+
+  @Get('users/me/preferences')
   @ApiOperation({ summary: 'Get current user preferences' })
   async getPreferences(@CurrentUser('id') userId: string) {
     return this.usersService.getPreferences(userId);
   }
 
-  @Patch('preferences')
+  @Patch('users/me/preferences')
   @ApiOperation({ summary: 'Update user preferences' })
   async updatePreferences(
     @CurrentUser('id') userId: string,
@@ -24,18 +57,53 @@ export class UsersController {
     return this.usersService.updatePreferences(userId, body);
   }
 
-  @Get('profile')
-  @ApiOperation({ summary: 'Get current user profile' })
-  async getProfile(@CurrentUser('id') userId: string) {
-    return this.usersService.getProfile(userId);
+  // ─── Public / Member Profile View ─────────────────────────────────────────
+
+  @Public()
+  @Get('users/profile/:id')
+  @ApiOperation({ summary: 'Get user profile by ID' })
+  async getUserProfile(@Param('id') id: string) {
+    return this.usersService.getUserProfile(id);
   }
 
-  @Patch('profile')
-  @ApiOperation({ summary: 'Update user profile' })
-  async updateProfile(
-    @CurrentUser('id') userId: string,
-    @Body() body: Record<string, unknown>,
+  // ─── Super Admin User Management ──────────────────────────────────────────
+
+  @Get('admin/users')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Superadmin: Get all users with search, role filters, and stats' })
+  async getAdminUsers(
+    @Query('search') search?: string,
+    @Query('role') role?: string,
+    @Query('limit') limit?: number,
+    @Query('offset') offset?: number,
   ) {
-    return this.usersService.updateProfile(userId, body);
+    return this.usersService.findAllUsers({ search, role, limit, offset });
+  }
+
+  @Get('admin/users/:id')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Superadmin: Get detailed user profile' })
+  async getAdminUserById(@Param('id') id: string) {
+    return this.usersService.getUserProfile(id);
+  }
+
+  @Patch('admin/users/:id/role')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Superadmin: Update user role (USER, EDITOR, ADMIN)' })
+  async updateRole(
+    @Param('id') id: string,
+    @Body('role') role: UserRole,
+  ) {
+    return this.usersService.updateUserRole(id, role);
+  }
+
+  @Patch('admin/users/:id/status')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Superadmin: Toggle active/suspended user status' })
+  async updateStatus(
+    @Param('id') id: string,
+    @Body('isActive') isActive: boolean,
+  ) {
+    return this.usersService.updateUserStatus(id, isActive);
   }
 }

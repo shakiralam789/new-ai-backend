@@ -12,6 +12,61 @@ export declare class InterestsService {
         icon: string | null;
         sortOrder: number;
     }[]>;
+    getAllAdminCategories(): Promise<{
+        subscriberCount: number;
+        articleCount: number;
+        _count: {
+            userInterests: number;
+        };
+        id: string;
+        isActive: boolean;
+        description: string | null;
+        slug: string;
+        nameEn: string;
+        nameBn: string;
+        icon: string | null;
+        sortOrder: number;
+    }[]>;
+    createCategory(data: {
+        nameEn: string;
+        nameBn?: string;
+        slug?: string;
+        icon?: string;
+        description?: string;
+        sortOrder?: number;
+        isActive?: boolean;
+    }): Promise<{
+        id: string;
+        isActive: boolean;
+        description: string | null;
+        slug: string;
+        nameEn: string;
+        nameBn: string;
+        icon: string | null;
+        sortOrder: number;
+    }>;
+    updateCategory(id: string, data: {
+        nameEn?: string;
+        nameBn?: string;
+        slug?: string;
+        icon?: string;
+        description?: string;
+        sortOrder?: number;
+        isActive?: boolean;
+    }): Promise<{
+        id: string;
+        isActive: boolean;
+        description: string | null;
+        slug: string;
+        nameEn: string;
+        nameBn: string;
+        icon: string | null;
+        sortOrder: number;
+    }>;
+    deleteCategory(id: string): Promise<{
+        success: boolean;
+        message: string;
+    }>;
     getUserInterests(userId: string): Promise<({
         category: {
             id: string;

@@ -15,29 +15,197 @@ let UsersService = class UsersService {
         this.prisma = prisma;
     }
     async getPreferences(userId) {
-        const prefs = await this.prisma.userPreference.findUnique({
+        let prefs = await this.prisma.userPreference.findUnique({
             where: { userId },
         });
         if (!prefs) {
-            throw new NotFoundException('Preferences not found');
+            prefs = await this.prisma.userPreference.create({
+                data: { userId },
+            });
         }
         return prefs;
     }
     async updatePreferences(userId, data) {
-        return this.prisma.userPreference.update({
+        return this.prisma.userPreference.upsert({
             where: { userId },
-            data,
+            create: { userId, ...data },
+            update: data,
         });
     }
     async getProfile(userId) {
-        return this.prisma.userProfile.findUnique({
+        return this.prisma.userProfile.upsert({
             where: { userId },
+            create: { userId },
+            update: {},
         });
     }
     async updateProfile(userId, data) {
-        return this.prisma.userProfile.update({
+        const { name, ...profileData } = data;
+        if (name !== undefined) {
+            await this.prisma.user.update({
+                where: { id: userId },
+                data: { name },
+            });
+        }
+        return this.prisma.userProfile.upsert({
             where: { userId },
-            data,
+            create: { userId, ...profileData },
+            update: profileData,
+        });
+    }
+    async getUserProfile(userId) {
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                email: true,
+                name: true,
+                role: true,
+                isActive: true,
+                onboardingDone: true,
+                createdAt: true,
+                profile: true,
+                preferences: true,
+                interests: {
+                    include: {
+                        category: {
+                            select: {
+                                id: true,
+                                slug: true,
+                                nameEn: true,
+                                nameBn: true,
+                                icon: true,
+                            },
+                        },
+                    },
+                },
+                _count: {
+                    select: {
+                        interests: true,
+                        savedArticles: true,
+                        readingEvents: true,
+                        feedback: true,
+                    },
+                },
+            },
+        });
+        if (!user) {
+            throw new NotFoundException('User not found');
+        }
+        if (!user.profile) {
+            const profile = await this.prisma.userProfile.create({
+                data: { userId },
+            });
+            user.profile = profile;
+        }
+        return {
+            ...user,
+            interestCategories: user.interests.map((ui) => ui.category),
+        };
+    }
+    async findAllUsers(query) {
+        const limit = Number(query.limit) || 20;
+        const offset = Number(query.offset) || 0;
+        const where = {};
+        if (query.role && query.role !== 'ALL') {
+            where.role = query.role;
+        }
+        if (query.search && query.search.trim()) {
+            const term = query.search.trim();
+            where.OR = [
+                { name: { contains: term, mode: 'insensitive' } },
+                { email: { contains: term, mode: 'insensitive' } },
+                { profile: { profession: { contains: term, mode: 'insensitive' } } },
+                { profile: { company: { contains: term, mode: 'insensitive' } } },
+            ];
+        }
+        const [users, total] = await Promise.all([
+            this.prisma.user.findMany({
+                where,
+                take: limit,
+                skip: offset,
+                orderBy: { createdAt: 'desc' },
+                select: {
+                    id: true,
+                    email: true,
+                    name: true,
+                    role: true,
+                    isActive: true,
+                    onboardingDone: true,
+                    createdAt: true,
+                    updatedAt: true,
+                    profile: true,
+                    interests: {
+                        take: 5,
+                        include: {
+                            category: {
+                                select: {
+                                    id: true,
+                                    slug: true,
+                                    nameEn: true,
+                                    nameBn: true,
+                                    icon: true,
+                                },
+                            },
+                        },
+                    },
+                    _count: {
+                        select: {
+                            interests: true,
+                            savedArticles: true,
+                            readingEvents: true,
+                        },
+                    },
+                },
+            }),
+            this.prisma.user.count({ where }),
+        ]);
+        return {
+            users: users.map((u) => ({
+                ...u,
+                interestCategories: u.interests.map((ui) => ui.category),
+            })),
+            total,
+            limit,
+            offset,
+        };
+    }
+    async updateUserRole(userId, role) {
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+        });
+        if (!user) {
+            throw new NotFoundException('User not found');
+        }
+        return this.prisma.user.update({
+            where: { id: userId },
+            data: { role },
+            select: {
+                id: true,
+                email: true,
+                name: true,
+                role: true,
+                isActive: true,
+            },
+        });
+    }
+    async updateUserStatus(userId, isActive) {
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+        });
+        if (!user) {
+            throw new NotFoundException('User not found');
+        }
+        return this.prisma.user.update({
+            where: { id: userId },
+            data: { isActive },
+            select: {
+                id: true,
+                email: true,
+                name: true,
+                role: true,
+                isActive: true,
+            },
         });
     }
 };

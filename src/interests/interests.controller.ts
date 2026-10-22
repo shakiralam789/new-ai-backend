@@ -1,7 +1,18 @@
-import { Controller, Get, Put, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Put,
+  Post,
+  Patch,
+  Delete,
+  Body,
+  Param,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InterestsService } from './interests.service.js';
-import { CurrentUser, Public } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
 
 @ApiTags('Interests')
 @Controller('api/v1')
@@ -10,10 +21,69 @@ export class InterestsController {
 
   @Public()
   @Get('interests/categories')
-  @ApiOperation({ summary: 'Get all interest categories' })
+  @ApiOperation({ summary: 'Get all active interest categories' })
   async getCategories() {
     return this.interestsService.getAllCategories();
   }
+
+  // ─── Super Admin Endpoints ───────────────────────────────────────────────
+
+  @Get('admin/interests')
+  @ApiBearerAuth()
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Admin: Get all interest categories with stats' })
+  async getAdminCategories() {
+    return this.interestsService.getAllAdminCategories();
+  }
+
+  @Post('admin/interests')
+  @ApiBearerAuth()
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Admin: Create new interest category' })
+  async createCategory(
+    @Body()
+    body: {
+      nameEn: string;
+      nameBn?: string;
+      slug?: string;
+      icon?: string;
+      description?: string;
+      sortOrder?: number;
+      isActive?: boolean;
+    },
+  ) {
+    return this.interestsService.createCategory(body);
+  }
+
+  @Patch('admin/interests/:id')
+  @ApiBearerAuth()
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Admin: Update existing interest category' })
+  async updateCategory(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      nameEn?: string;
+      nameBn?: string;
+      slug?: string;
+      icon?: string;
+      description?: string;
+      sortOrder?: number;
+      isActive?: boolean;
+    },
+  ) {
+    return this.interestsService.updateCategory(id, body);
+  }
+
+  @Delete('admin/interests/:id')
+  @ApiBearerAuth()
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Admin: Delete interest category' })
+  async deleteCategory(@Param('id') id: string) {
+    return this.interestsService.deleteCategory(id);
+  }
+
+  // ─── User Profile Endpoints ──────────────────────────────────────────────
 
   @Get('users/me/interests')
   @ApiBearerAuth()

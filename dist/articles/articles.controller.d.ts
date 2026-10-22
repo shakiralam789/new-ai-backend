@@ -4,21 +4,21 @@ export declare class ArticlesController {
     constructor(articlesService: ArticlesService);
     findAll(page?: string, limit?: string, status?: string, topic?: string, sourceId?: string, search?: string): Promise<{
         data: ({
+            topics: {
+                topic: string;
+                confidence: number;
+            }[];
             source: {
                 name: string;
                 id: string;
                 domain: string;
                 reliabilityRating: number;
             };
-            topics: {
-                topic: string;
-                confidence: number;
-            }[];
             analyses: {
                 id: string;
                 createdAt: Date;
-                modelVersion: string | null;
                 articleId: string;
+                modelVersion: string | null;
                 whatChanged: string | null;
                 whyItMatters: string | null;
                 bdImplications: string | null;
@@ -66,19 +66,86 @@ export declare class ArticlesController {
             totalPages: number;
         };
     }>;
-    findOne(id: string): Promise<{
-        source: {
-            name: string;
+    getFeed(userId: string, page?: string, limit?: string): Promise<{
+        data: {
+            isAiRecommended: boolean;
+            matchedInterests: string[];
+            recommendationReason: string;
+            topics: {
+                topic: string;
+                confidence: number;
+            }[];
+            source: {
+                name: string;
+                id: string;
+                domain: string;
+                reliabilityRating: number;
+            };
+            analyses: {
+                id: string;
+                createdAt: Date;
+                articleId: string;
+                modelVersion: string | null;
+                whatChanged: string | null;
+                whyItMatters: string | null;
+                bdImplications: string | null;
+                firstOrderEffects: string[];
+                secondOrderEffects: string[];
+                risks: string[];
+                opportunities: string[];
+                timeHorizon: string | null;
+                confidenceLevel: string | null;
+                missingInfo: string[];
+                uncertainties: string[];
+                alternativeExplanations: string[];
+                whatToMonitor: string[];
+            }[];
             id: string;
-            domain: string;
-            reliabilityRating: number;
+            createdAt: Date;
+            updatedAt: Date;
+            summary: string | null;
+            language: string;
+            status: import("@prisma/client").$Enums.ArticleStatus;
+            sourceId: string;
+            title: string;
+            canonicalUrl: string;
+            originalUrl: string;
+            titleBn: string | null;
+            author: string | null;
+            summaryBn: string | null;
+            content: string | null;
+            imageUrl: string | null;
+            publishedAt: Date | null;
+            ingestedAt: Date;
+            nationalScore: number;
+            freshnessScore: number;
+            qualityScore: number;
+            isDuplicate: boolean;
+            duplicateOfId: string | null;
+            processingError: string | null;
+            modelVersion: string | null;
+        }[];
+        meta: {
+            total: number;
+            page: number;
+            limit: number;
+            totalPages: number;
+            userInterests: string[];
         };
+    }>;
+    findOne(id: string): Promise<{
         topics: {
             id: string;
             articleId: string;
             topic: string;
             confidence: number;
         }[];
+        source: {
+            name: string;
+            id: string;
+            domain: string;
+            reliabilityRating: number;
+        };
         entities: {
             id: string;
             articleId: string;
@@ -98,8 +165,8 @@ export declare class ArticlesController {
         } & {
             id: string;
             createdAt: Date;
-            modelVersion: string | null;
             articleId: string;
+            modelVersion: string | null;
             whatChanged: string | null;
             whyItMatters: string | null;
             bdImplications: string | null;

@@ -1,4 +1,5 @@
 import { PrismaService } from '../prisma/prisma.service.js';
+import { UserRole } from '@prisma/client';
 export declare class UsersService {
     private readonly prisma;
     constructor(prisma: PrismaService);
@@ -40,13 +41,14 @@ export declare class UsersService {
         location: string | null;
         bio: string | null;
         userId: string;
-    } | null>;
+    }>;
     updateProfile(userId: string, data: Partial<{
-        profession: string;
-        industry: string;
-        company: string;
-        location: string;
-        bio: string;
+        name?: string;
+        profession?: string;
+        industry?: string;
+        company?: string;
+        location?: string;
+        bio?: string;
     }>): Promise<{
         id: string;
         profession: string | null;
@@ -55,5 +57,130 @@ export declare class UsersService {
         location: string | null;
         bio: string | null;
         userId: string;
+    }>;
+    getUserProfile(userId: string): Promise<{
+        interestCategories: {
+            id: string;
+            slug: string;
+            nameEn: string;
+            nameBn: string;
+            icon: string | null;
+        }[];
+        name: string | null;
+        email: string;
+        id: string;
+        role: import("@prisma/client").$Enums.UserRole;
+        isActive: boolean;
+        onboardingDone: boolean;
+        createdAt: Date;
+        profile: {
+            id: string;
+            profession: string | null;
+            industry: string | null;
+            company: string | null;
+            location: string | null;
+            bio: string | null;
+            userId: string;
+        } | null;
+        preferences: {
+            id: string;
+            preferredLanguage: import("@prisma/client").$Enums.PreferredLanguage;
+            analysisDepth: import("@prisma/client").$Enums.AnalysisDepth;
+            notificationFrequency: string;
+            geographicCoverage: string[];
+            quietHoursStart: string | null;
+            quietHoursEnd: string | null;
+            darkMode: boolean;
+            userId: string;
+        } | null;
+        interests: ({
+            category: {
+                id: string;
+                slug: string;
+                nameEn: string;
+                nameBn: string;
+                icon: string | null;
+            };
+        } & {
+            id: string;
+            createdAt: Date;
+            userId: string;
+            categoryId: string;
+        })[];
+        _count: {
+            interests: number;
+            feedback: number;
+            savedArticles: number;
+            readingEvents: number;
+        };
+    }>;
+    findAllUsers(query: {
+        search?: string;
+        role?: string;
+        limit?: number;
+        offset?: number;
+    }): Promise<{
+        users: {
+            interestCategories: {
+                id: string;
+                slug: string;
+                nameEn: string;
+                nameBn: string;
+                icon: string | null;
+            }[];
+            name: string | null;
+            email: string;
+            id: string;
+            role: import("@prisma/client").$Enums.UserRole;
+            isActive: boolean;
+            onboardingDone: boolean;
+            createdAt: Date;
+            updatedAt: Date;
+            profile: {
+                id: string;
+                profession: string | null;
+                industry: string | null;
+                company: string | null;
+                location: string | null;
+                bio: string | null;
+                userId: string;
+            } | null;
+            interests: ({
+                category: {
+                    id: string;
+                    slug: string;
+                    nameEn: string;
+                    nameBn: string;
+                    icon: string | null;
+                };
+            } & {
+                id: string;
+                createdAt: Date;
+                userId: string;
+                categoryId: string;
+            })[];
+            _count: {
+                interests: number;
+                savedArticles: number;
+                readingEvents: number;
+            };
+        }[];
+        total: number;
+        limit: number;
+        offset: number;
+    }>;
+    updateUserRole(userId: string, role: UserRole): Promise<{
+        name: string | null;
+        email: string;
+        id: string;
+        role: import("@prisma/client").$Enums.UserRole;
+        isActive: boolean;
+    }>;
+    updateUserStatus(userId: string, isActive: boolean): Promise<{
+        name: string | null;
+        email: string;
+        id: string;
+        role: import("@prisma/client").$Enums.UserRole;
+        isActive: boolean;
     }>;
 }

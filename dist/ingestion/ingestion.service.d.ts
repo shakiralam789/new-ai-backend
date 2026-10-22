@@ -10,6 +10,7 @@ export declare class IngestionService implements OnModuleInit {
     private generateIntelligenceDossier;
     private classifyTopics;
     private extractEntities;
+    private isValidNewsCoverImage;
     private fetchRealCoverImage;
     backfillMissingImages(): Promise<void>;
     ingestAllSources(): Promise<{
