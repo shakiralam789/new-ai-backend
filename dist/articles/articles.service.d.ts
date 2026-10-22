@@ -236,6 +236,25 @@ export declare class ArticlesService {
                 id: string;
                 domain: string;
             };
+            analyses: {
+                id: string;
+                createdAt: Date;
+                articleId: string;
+                modelVersion: string | null;
+                whatChanged: string | null;
+                whyItMatters: string | null;
+                bdImplications: string | null;
+                firstOrderEffects: string[];
+                secondOrderEffects: string[];
+                risks: string[];
+                opportunities: string[];
+                timeHorizon: string | null;
+                confidenceLevel: string | null;
+                missingInfo: string[];
+                uncertainties: string[];
+                alternativeExplanations: string[];
+                whatToMonitor: string[];
+            }[];
         } & {
             id: string;
             createdAt: Date;

@@ -200,6 +200,7 @@ export class ArticlesService {
             include: {
               source: { select: { id: true, name: true, domain: true } },
               topics: { select: { topic: true } },
+              analyses: { take: 1, orderBy: { createdAt: 'desc' } },
             },
           },
         },

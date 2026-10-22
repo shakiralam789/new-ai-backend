@@ -46,6 +46,21 @@ export class ArticlesController {
     });
   }
 
+  @Get('saved')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Get user saved bookmarked articles' })
+  async getSaved(
+    @CurrentUser('id') userId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    return this.articlesService.getSavedArticles(
+      userId,
+      page ? parseInt(page, 10) : 1,
+      limit ? parseInt(limit, 10) : 50,
+    );
+  }
+
   @Public()
   @Get(':id')
   @ApiOperation({ summary: 'Get article by ID with analysis' })
