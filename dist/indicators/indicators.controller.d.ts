@@ -5,4 +5,12 @@ export declare class IndicatorsController {
     getIndicators(): Promise<{
         data: IndicatorDto[];
     }>;
+    updateIndicator(slug: string, body: {
+        value?: number;
+        previousValue?: number;
+        referencePeriod?: string;
+        interpretation?: string;
+        unit?: string;
+        name?: string;
+    }): Promise<IndicatorDto[]>;
 }

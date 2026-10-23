@@ -20,6 +20,16 @@ export interface IndicatorDto {
 export declare class IndicatorsService {
     private readonly prisma;
     private readonly logger;
+    private lastForexSync;
     constructor(prisma: PrismaService);
+    private syncLiveForex;
     getLatestIndicators(): Promise<IndicatorDto[]>;
+    updateIndicator(slug: string, data: {
+        value?: number;
+        previousValue?: number;
+        referencePeriod?: string;
+        interpretation?: string;
+        unit?: string;
+        name?: string;
+    }): Promise<IndicatorDto[]>;
 }

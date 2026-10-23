@@ -23,10 +23,56 @@ export interface IndicatorDto {
 @Injectable()
 export class IndicatorsService {
   private readonly logger = new Logger(IndicatorsService.name);
+  private lastForexSync = 0;
 
   constructor(private readonly prisma: PrismaService) {}
 
+  private async syncLiveForex() {
+    const now = Date.now();
+    // Throttle to sync at most once every 30 minutes
+    if (now - this.lastForexSync < 1800000) return;
+    this.lastForexSync = now;
+
+    try {
+      const res = await fetch('https://open.er-api.com/v6/latest/USD', {
+        signal: AbortSignal.timeout(4000),
+      });
+      const data = await res.json();
+      if (data?.rates?.BDT) {
+        const liveRate = parseFloat(data.rates.BDT.toFixed(2));
+        const ind = await this.prisma.economicIndicator.findUnique({
+          where: { slug: 'usd-bdt' },
+          include: { observations: { orderBy: { publicationDate: 'desc' }, take: 1 } },
+        });
+        if (ind) {
+          const prev = ind.observations[0];
+          const todayStr = new Date().toISOString().split('T')[0];
+          const hasTodayObs = prev && (prev.referencePeriod.includes(todayStr) || prev.publicationDate.toISOString().startsWith(todayStr));
+          if (!hasTodayObs) {
+            await this.prisma.indicatorObservation.create({
+              data: {
+                indicatorId: ind.id,
+                value: liveRate,
+                previousValue: prev?.value || liveRate,
+                direction: liveRate >= (prev?.value || liveRate) ? 'up' : 'down',
+                referencePeriod: `Live (${todayStr})`,
+                publicationDate: new Date(),
+                interpretation: 'Live interbank market rate / crawling peg upper band',
+                sourceUrl: 'https://www.bb.org.bd/en/index.php/econdata/exchangerate',
+              },
+            });
+            this.logger.log(`Updated live USD/BDT market rate: ৳${liveRate}`);
+          }
+        }
+      }
+    } catch (err: any) {
+      this.logger.warn(`Could not sync live forex: ${err.message}`);
+    }
+  }
+
   async getLatestIndicators(): Promise<IndicatorDto[]> {
+    await this.syncLiveForex().catch(() => {});
+
     const indicators = await this.prisma.economicIndicator.findMany({
       where: { isActive: true },
       include: {
@@ -38,99 +84,8 @@ export class IndicatorsService {
     });
 
     if (indicators.length === 0) {
-      // Return dynamic defaults if indicators table hasn't been initialized
-      return [
-        {
-          slug: 'usd-bdt',
-          name: 'USD / BDT',
-          nameBn: 'মার্কিন ডলার / টাকা',
-          unit: 'BDT',
-          category: 'forex',
-          source: 'Bangladesh Bank Interbank',
-          currentValue: 121.5,
-          displayValue: '৳121.50',
-          changeText: '+0.25%',
-          isUp: true,
-          trend: 'neutral',
-          referencePeriod: 'Daily Interbank',
-          note: 'Interbank rate',
-        },
-        {
-          slug: 'forex-reserves-bpm6',
-          name: 'BB Forex Reserves',
-          nameBn: 'বাংলাদেশ ব্যাংক বৈদেশিক মুদ্রা রিজার্ভ',
-          unit: 'USD Billion',
-          category: 'banking',
-          source: 'Bangladesh Bank (BPM6)',
-          currentValue: 19.82,
-          displayValue: '$19.82B',
-          changeText: '+$210M MoM',
-          isUp: true,
-          trend: 'good',
-          referencePeriod: 'Monthly BPM6',
-          note: 'BPM6 standard',
-        },
-        {
-          slug: 'cpi-inflation',
-          name: 'CPI Inflation',
-          nameBn: 'মুদ্রাস্ফীতি সূচক',
-          unit: '%',
-          category: 'inflation',
-          source: 'Bangladesh Bureau of Statistics (BBS)',
-          currentValue: 9.85,
-          displayValue: '9.85%',
-          changeText: '-0.15%',
-          isUp: false,
-          trend: 'good',
-          referencePeriod: 'Latest Monthly BBS',
-          note: 'Target: 7.5%',
-        },
-        {
-          slug: 'monthly-remittance',
-          name: 'Monthly Remittance',
-          nameBn: 'মাসিক প্রবাসী আয়',
-          unit: 'USD Billion',
-          category: 'remittance',
-          source: 'Bangladesh Bank',
-          currentValue: 2.42,
-          displayValue: '$2.42B',
-          changeText: '+14.2% YoY',
-          isUp: true,
-          trend: 'good',
-          referencePeriod: 'Banking Channel',
-          note: 'Banking channel',
-        },
-        {
-          slug: 'call-money-rate',
-          name: 'Call Money Rate',
-          nameBn: 'কল মানি রেট',
-          unit: '%',
-          category: 'banking',
-          source: 'Dhaka Interbank Money Market',
-          currentValue: 9.35,
-          displayValue: '9.35%',
-          changeText: '+0.10%',
-          isUp: true,
-          trend: 'warning',
-          referencePeriod: 'Weighted Average',
-          note: 'Liquidity tight',
-        },
-        {
-          slug: 'lng-grid-supply',
-          name: 'LNG / Grid Fuel',
-          nameBn: 'এলএনজি ও গ্রিড গ্যাস সরবরাহ',
-          unit: 'Status',
-          category: 'energy',
-          source: 'Petrobangla / RPGCL',
-          currentValue: 1,
-          displayValue: 'Stable',
-          changeText: '2 FSRU active',
-          isUp: true,
-          trend: 'good',
-          referencePeriod: 'Commercial Grid',
-          note: 'Industrial grid',
-        },
-      ];
+      this.logger.warn('No active indicators found in database. Please seed or insert indicator observations.');
+      return [];
     }
 
     return indicators.map((ind) => {
@@ -144,6 +99,7 @@ export class IndicatorsService {
       let displayValue = `${val}`;
       if (ind.unit === 'BDT') displayValue = `৳${val.toFixed(2)}`;
       else if (ind.unit === 'USD Billion') displayValue = `$${val.toFixed(2)}B`;
+      else if (ind.unit === 'USD Million') displayValue = `$${val.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}M`;
       else if (ind.unit === '%') displayValue = `${val.toFixed(2)}%`;
       else if (ind.unit === 'Status') displayValue = val >= 1 ? 'Stable' : 'Constrained';
 
@@ -183,5 +139,62 @@ export class IndicatorsService {
         note: latest?.interpretation || ind.source,
       };
     });
+  }
+
+  async updateIndicator(
+    slug: string,
+    data: {
+      value?: number;
+      previousValue?: number;
+      referencePeriod?: string;
+      interpretation?: string;
+      unit?: string;
+      name?: string;
+    },
+  ) {
+    const indicator = await this.prisma.economicIndicator.findUnique({
+      where: { slug },
+      include: {
+        observations: {
+          orderBy: { publicationDate: 'desc' },
+          take: 1,
+        },
+      },
+    });
+
+    if (!indicator) {
+      throw new Error(`Indicator with slug "${slug}" not found`);
+    }
+
+    if (data.name || data.unit) {
+      await this.prisma.economicIndicator.update({
+        where: { slug },
+        data: {
+          name: data.name || indicator.name,
+          unit: data.unit || indicator.unit,
+        },
+      });
+    }
+
+    if (data.value !== undefined) {
+      const prev = indicator.observations[0];
+      const prevVal = data.previousValue !== undefined ? data.previousValue : (prev?.value || data.value);
+      const isUp = data.value >= prevVal;
+      const refPeriod = data.referencePeriod || prev?.referencePeriod || 'Latest Official Bulletin';
+
+      await this.prisma.indicatorObservation.create({
+        data: {
+          indicatorId: indicator.id,
+          value: data.value,
+          previousValue: prevVal,
+          direction: isUp ? 'up' : 'down',
+          referencePeriod: refPeriod,
+          publicationDate: new Date(),
+          interpretation: data.interpretation || prev?.interpretation || 'Updated official bulletin',
+        },
+      });
+    }
+
+    return this.getLatestIndicators();
   }
 }

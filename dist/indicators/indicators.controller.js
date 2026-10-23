@@ -7,9 +7,13 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
-import { Controller, Get } from '@nestjs/common';
+var __param = (this && this.__param) || function (paramIndex, decorator) {
+    return function (target, key) { decorator(target, key, paramIndex); }
+};
+import { Controller, Get, Patch, Param, Body } from '@nestjs/common';
+import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { IndicatorsService } from './indicators.service.js';
-import { Public } from '../common/decorators/public.decorator.js';
+import { Public, Roles } from '../common/decorators/index.js';
 let IndicatorsController = class IndicatorsController {
     indicatorsService;
     constructor(indicatorsService) {
@@ -19,16 +23,32 @@ let IndicatorsController = class IndicatorsController {
         const data = await this.indicatorsService.getLatestIndicators();
         return { data };
     }
+    async updateIndicator(slug, body) {
+        return this.indicatorsService.updateIndicator(slug, body);
+    }
 };
 __decorate([
     Public(),
-    Get(),
+    Get('indicators'),
+    ApiOperation({ summary: 'Get current economic indicators' }),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", []),
     __metadata("design:returntype", Promise)
 ], IndicatorsController.prototype, "getIndicators", null);
+__decorate([
+    Patch('admin/indicators/:slug'),
+    ApiBearerAuth(),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Update economic indicator value and source bulletin' }),
+    __param(0, Param('slug')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], IndicatorsController.prototype, "updateIndicator", null);
 IndicatorsController = __decorate([
-    Controller('api/v1/indicators'),
+    ApiTags('Economic Indicators'),
+    Controller('api/v1'),
     __metadata("design:paramtypes", [IndicatorsService])
 ], IndicatorsController);
 export { IndicatorsController };
