@@ -8,4 +8,18 @@ export declare class IngestionController {
         newArticlesIngested: number;
         totalArticles: number;
     }>;
+    reanalyzeArticle(articleId: string): Promise<{
+        success: boolean;
+        articleId: string;
+        modelVersion: any;
+        dossier: {
+            whatHappened: string;
+            whyItHappened: string;
+            bdImplications: string;
+            careerBusinessImpact: string;
+            whatHappensNext: string;
+            indicatorsToWatch: string[];
+            confidenceLevel: string;
+        };
+    }>;
 }

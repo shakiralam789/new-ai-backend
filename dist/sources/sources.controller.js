@@ -10,7 +10,7 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Get, Patch, Param, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SourcesService } from './sources.service.js';
 import { Roles } from '../common/decorators/index.js';
@@ -25,6 +25,9 @@ let SourcesController = class SourcesController {
             category,
         });
     }
+    async create(body) {
+        return this.sourcesService.create(body);
+    }
     async getHealth() {
         return this.sourcesService.getSourceHealth();
     }
@@ -33,6 +36,9 @@ let SourcesController = class SourcesController {
     }
     async update(id, body) {
         return this.sourcesService.update(id, body);
+    }
+    async delete(id) {
+        return this.sourcesService.delete(id);
     }
 };
 __decorate([
@@ -45,6 +51,15 @@ __decorate([
     __metadata("design:paramtypes", [String, String]),
     __metadata("design:returntype", Promise)
 ], SourcesController.prototype, "findAll", null);
+__decorate([
+    Post(),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Create new source' }),
+    __param(0, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object]),
+    __metadata("design:returntype", Promise)
+], SourcesController.prototype, "create", null);
 __decorate([
     Get('health'),
     Roles('ADMIN'),
@@ -72,6 +87,15 @@ __decorate([
     __metadata("design:paramtypes", [String, Object]),
     __metadata("design:returntype", Promise)
 ], SourcesController.prototype, "update", null);
+__decorate([
+    Delete(':id'),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Delete source' }),
+    __param(0, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], SourcesController.prototype, "delete", null);
 SourcesController = __decorate([
     ApiTags('Admin - Sources'),
     ApiBearerAuth(),

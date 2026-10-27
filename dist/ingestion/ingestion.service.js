@@ -10,9 +10,11 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var IngestionService_1;
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { AiService } from '../ai/ai.service.js';
 import Parser from 'rss-parser';
 let IngestionService = IngestionService_1 = class IngestionService {
     prisma;
+    aiService;
     logger = new Logger(IngestionService_1.name);
     parser = new Parser({
         customFields: {
@@ -28,8 +30,9 @@ let IngestionService = IngestionService_1 = class IngestionService {
             'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 BIR/1.0',
         },
     });
-    constructor(prisma) {
+    constructor(prisma, aiService) {
         this.prisma = prisma;
+        this.aiService = aiService;
     }
     async onModuleInit() {
         this.logger.log('🚀 Dynamic live news ingestion engine active.');
@@ -182,142 +185,118 @@ let IngestionService = IngestionService_1 = class IngestionService {
             confidenceLevel: 'high',
         };
     }
-    classifyTopics(text) {
+    dynamicTopicRules = [];
+    lastRulesFetch = 0;
+    clearRulesCache() {
+        this.dynamicTopicRules = [];
+        this.lastRulesFetch = 0;
+        this.logger.log('Topic classification dynamic cache cleared.');
+    }
+    async getTopicRules(force = false) {
+        const now = Date.now();
+        if (!force && this.dynamicTopicRules.length > 0 && now - this.lastRulesFetch < 60000) {
+            return this.dynamicTopicRules;
+        }
+        try {
+            const dbCategories = await this.prisma.interestCategory.findMany({
+                where: { isActive: true },
+                select: { slug: true, keywords: true, negativeKeywords: true },
+            });
+            if (dbCategories.length > 0) {
+                this.dynamicTopicRules = dbCategories.map((c) => ({
+                    slug: c.slug,
+                    keywords: c.keywords || [],
+                    negativeKeywords: c.negativeKeywords || [],
+                }));
+                this.lastRulesFetch = now;
+                return this.dynamicTopicRules;
+            }
+        }
+        catch (err) {
+            this.logger.warn(`Could not load dynamic topic rules from DB: ${err.message}`);
+        }
+        return this.dynamicTopicRules;
+    }
+    classifyTopics(text, rules) {
         const lower = text.toLowerCase();
+        const tokens = new Set(lower
+            .split(/[\s,।!?:;'"“”‘’()[\]{}—\-–/\\+*&^%$#@`~<>]+/g)
+            .filter((t) => t.length > 0));
         const matches = [];
-        const topicRules = [
-            {
-                slug: 'sports',
-                keywords: [
-                    'cricket', 'football', 'soccer', 'sports', 'sport', 'messi', 'ronaldo', 'shakib', 'tamim',
-                    'mushfiqur', 'bpl', 'ipl', 'world cup', 'fifa', 'icc', 'match', 'wicket', 'goal', 'tournament',
-                    'stadium', 'athletics', 'tennis', 'olympic', 'derby', 't20', 'odi', 'test match', 'striker',
-                    'coach', 'tiger', 'bcb', 'bff', 'খেলা', 'ক্রিকেট', 'ফুটবল', 'উইকেট', 'গোল', 'ম্যাচ', 'টুর্নামেন্ট',
-                    'বিপিএল', 'আইপিএল', 'বিশ্বকাপ', 'স্টেডিয়াম', 'অ্যাথলেটিকস', 'বিসিবি', 'বাফুফে',
-                ],
-            },
-            {
-                slug: 'economy-inflation',
-                keywords: [
-                    'inflation', 'price', 'cpi', 'cost', 'market', 'consumer', 'economy', 'economic', 'tax', 'nbr',
-                    'khatunganj', 'মুদ্রাস্ফীতি', 'মূল্যস্ফীতি', 'দাম', 'বাজার', 'দ্রব্যমূল্য', 'অর্থনীতি', 'রাজস্ব', 'এনবিআর',
-                ],
-            },
-            {
-                slug: 'banking-finance',
-                keywords: [
-                    'bank', 'banking', 'bangladesh bank', 'loan', 'credit', 'interest', 'deposit', 'finance', 'liquidity',
-                    'default', 'ব্যাংক', 'ঋণ', 'আমানত', 'সুদ', 'বাংলাদেশ ব্যাংক', 'খেলাপি ঋণ', 'অর্থায়ন',
-                ],
-            },
-            {
-                slug: 'forex-remittance',
-                keywords: [
-                    'forex', 'remittance', 'dollar', 'reserve', 'exchange rate', 'crawling peg', 'bdt', 'hundi',
-                    'রেমিট্যান্স', 'ডলার', 'রিজার্ভ', 'প্রবাসী আয়', 'বৈদেশিক মুদ্রা', 'টাকা',
-                ],
-            },
-            {
-                slug: 'jobs-recruitment',
-                keywords: [
-                    'recruit', 'job', 'recruitment', 'employment', 'salary', 'wage', 'outsourcing', 'bcs', 'hiring',
-                    'service worker', 'চাকরি', 'নিয়োগ', 'বেতন', 'কর্মসংস্থান', 'বিসিএস', 'পেনশন',
-                ],
-            },
-            {
-                slug: 'politics-governance',
-                keywords: [
-                    'ministry', 'government', 'division', 'interim', 'policy', 'minister', 'commission', 'police',
-                    'court', 'bppa', 'সরকার', 'মন্ত্রণালয়', 'উপদেষ্টা', 'নির্বাচন', 'রাজনীতি', 'আদালত', 'পুলিশ', 'আইনশৃঙ্খলা',
-                ],
-            },
-            {
-                slug: 'software-engineering',
-                keywords: [
-                    'software', 'developer', 'coding', 'basis', 'it export', 'web development', 'tech firm', 'cloud',
-                    'সফটওয়্যার', 'প্রোগ্রামিং', 'ওয়েব ডেভেলপমেন্ট', 'বেসিস',
-                ],
-            },
-            {
-                slug: 'ai-automation',
-                keywords: [
-                    'ai', 'artificial intelligence', 'automation', 'machine learning', 'llm', 'generative',
-                    'কৃত্রিম বুদ্ধিমত্তা', 'অটোমেশন',
-                ],
-            },
-            {
-                slug: 'logistics-freight',
-                keywords: [
-                    'port', 'chittagong', 'mongla', 'container', 'customs', 'cargo', 'shipping', 'freight', 'vessel',
-                    'বন্দর', 'চট্টগ্রাম বন্দর', 'মোংলা', 'কনটেইনার', 'শুল্ক', 'মালবাহী',
-                ],
-            },
-            {
-                slug: 'energy-fuel',
-                keywords: [
-                    'energy', 'fuel', 'diesel', 'lng', 'gas', 'power', 'electricity', 'bpdb', 'bpc',
-                    'জ্বালানি', 'তেল', 'ডিজেল', 'গ্যাস', 'বিদ্যুৎ', 'লোডশেডিং', 'এলএনজি',
-                ],
-            },
-            {
-                slug: 'food-agriculture',
-                keywords: [
-                    'food', 'agriculture', 'rice', 'wheat', 'lentil', 'sugar', 'egg', 'chicken', 'farm', 'crop',
-                    'খাদ্য', 'কৃষি', 'ধান', 'চাল', 'গম', 'ডাল', 'চিনি', 'ডিম', 'মুরগি', 'ফসল',
-                ],
-            },
-            {
-                slug: 'healthcare',
-                keywords: [
-                    'hospital', 'health', 'dengue', 'patient', 'medical', 'clinic', 'medicine',
-                    'হাসপাতাল', 'স্বাস্থ্য', 'ডেঙ্গু', 'চিকিৎসা', 'রোগী', 'ওষুধ',
-                ],
-            },
-            {
-                slug: 'education',
-                keywords: [
-                    'education', 'university', 'college', 'school', 'student', 'exam', 'ugc', 'curriculum',
-                    'শিক্ষা', 'বিশ্ববিদ্যালয়', 'কলেজ', 'স্কুল', 'শিক্ষার্থী', 'পরীক্ষা', 'কারিকুলাম',
-                ],
-            },
-            {
-                slug: 'infrastructure',
-                keywords: [
-                    'bridge', 'highway', 'metro', 'expressway', 'railway', 'road', 'terminal',
-                    'সেতু', 'মহাসড়ক', 'মেট্রোরেল', 'উড়ালসড়ক', 'রেলওয়ে', 'সড়ক',
-                ],
-            },
-            {
-                slug: 'global-affairs',
-                keywords: [
-                    'india', 'pakistan', 'us', 'china', 'myanmar', 'rohingya', 'un', 'imf', 'world bank', 'geopolitics',
-                    'ভারত', 'চীন', 'যুক্তরাষ্ট্র', 'মিয়ানমার', 'রোহিঙ্গা', 'জাতিসংঘ', 'আইএমএফ',
-                ],
-            },
-            {
-                slug: 'culture-society',
-                keywords: [
-                    'culture', 'film', 'movie', 'actor', 'actress', 'cinema', 'theatre', 'drama', 'music', 'festival',
-                    'চলচ্চিত্র', 'সংস্কৃতি', 'নাটক', 'উৎসব', 'সিনেমা', 'সাহিত্য', 'গান', 'অভিনেতা', 'অভিনেত্রী',
-                ],
-            },
-        ];
-        for (const rule of topicRules) {
+        const isWarConflict = /(?:গাজা|ইসরায়েল|হামাস|ফিলিস্তিন|যুদ্ধ|যুদ্ধবিরতি|জাতিসংঘ|ইউক্রেন|রাশিয়া|রোহিঙ্গা|নিহত|বিমান হামলা|ড্রোন হামলা|ceasefire|gaza|israel|hamas|palestine|war crime|ethnic cleansing|refugee|military strike)/i.test(lower);
+        const activeRules = rules && rules.length > 0 ? rules : this.dynamicTopicRules;
+        for (const rule of activeRules) {
+            if (rule.slug === 'sports' && isWarConflict) {
+                continue;
+            }
+            if (rule.negativeKeywords && rule.negativeKeywords.length > 0) {
+                const isBlocked = rule.negativeKeywords.some((neg) => {
+                    const cleanNeg = neg.trim().toLowerCase();
+                    if (!cleanNeg)
+                        return false;
+                    return cleanNeg.includes(' ') || cleanNeg.length >= 6
+                        ? lower.includes(cleanNeg)
+                        : tokens.has(cleanNeg);
+                });
+                if (isBlocked) {
+                    continue;
+                }
+            }
             let score = 0;
             for (const kw of rule.keywords) {
-                if (lower.includes(kw)) {
+                const cleanKw = kw.trim().toLowerCase();
+                if (!cleanKw)
+                    continue;
+                const matched = cleanKw.includes(' ') || cleanKw.length >= 6
+                    ? lower.includes(cleanKw)
+                    : tokens.has(cleanKw);
+                if (matched) {
                     score += 1;
                 }
             }
             if (score > 0) {
-                const confidence = Math.min(0.65 + score * 0.1, 0.99);
+                const confidence = Math.min(0.70 + score * 0.1, 0.99);
                 matches.push({ topic: rule.slug, confidence });
             }
+        }
+        if (isWarConflict && !matches.some((m) => m.topic === 'global-affairs')) {
+            matches.unshift({ topic: 'global-affairs', confidence: 0.95 });
         }
         if (matches.length === 0) {
             matches.push({ topic: 'politics-governance', confidence: 0.7 });
         }
-        return matches.sort((a, b) => b.confidence - a.confidence).slice(0, 3);
+        return matches.sort((a, b) => b.confidence - a.confidence).slice(0, 2);
+    }
+    async reclassifyArticles(limit = 300) {
+        const rules = await this.getTopicRules(true);
+        const articles = await this.prisma.article.findMany({
+            take: limit,
+            orderBy: { publishedAt: 'desc' },
+            select: { id: true, title: true, summary: true, content: true },
+        });
+        let reclassifiedCount = 0;
+        for (const article of articles) {
+            const text = `${article.title} ${article.summary || ''} ${article.content || ''}`;
+            const topics = this.classifyTopics(text, rules);
+            await this.prisma.articleTopic.deleteMany({
+                where: { articleId: article.id },
+            });
+            if (topics.length > 0) {
+                await this.prisma.articleTopic.createMany({
+                    data: topics.map((t) => ({
+                        articleId: article.id,
+                        topic: t.topic,
+                        confidence: t.confidence,
+                    })),
+                });
+            }
+            reclassifiedCount++;
+        }
+        return {
+            success: true,
+            articlesProcessed: reclassifiedCount,
+            activeRulesCount: rules.length,
+        };
     }
     extractEntities(text) {
         const entities = [];
@@ -472,6 +451,7 @@ let IngestionService = IngestionService_1 = class IngestionService {
             },
         });
         let newArticlesIngested = 0;
+        const dynamicRules = await this.getTopicRules();
         for (const source of sources) {
             if (!source.feedUrl)
                 continue;
@@ -509,8 +489,22 @@ let IngestionService = IngestionService_1 = class IngestionService {
                     const cleanText = this.cleanHtml(rawContent);
                     const summary = cleanText.length > 280 ? cleanText.slice(0, 280) + '...' : cleanText;
                     const pubDate = item.pubDate ? new Date(item.pubDate) : new Date();
-                    const analysisData = this.generateIntelligenceDossier(title, summary, source.name);
-                    const topics = this.classifyTopics(`${title} ${cleanText}`);
+                    let analysisData = this.generateIntelligenceDossier(title, summary, source.name);
+                    if (this.aiService.isAvailable()) {
+                        try {
+                            const aiDossier = await this.aiService.generateIntelligence(title, summary, source.name);
+                            if (aiDossier) {
+                                analysisData = aiDossier;
+                            }
+                        }
+                        catch (err) {
+                            this.logger.warn(`Gemini analysis fallback used: ${err.message}`);
+                        }
+                    }
+                    let topics = this.classifyTopics(`${title} ${cleanText}`, dynamicRules);
+                    if (analysisData.topics && Array.isArray(analysisData.topics) && analysisData.topics.length > 0) {
+                        topics = analysisData.topics.map((t) => ({ topic: t, confidence: 0.95 }));
+                    }
                     const entities = this.extractEntities(`${title} ${cleanText}`);
                     const imageUrl = await this.fetchRealCoverImage(link, item, rawContent, source.domain);
                     const isBangla = source.language === 'bn' || /[\u0980-\u09FF]/.test(title);
@@ -553,7 +547,8 @@ let IngestionService = IngestionService_1 = class IngestionService {
                                     risks: ['Policy implementation delays', 'Market volatility'],
                                     opportunities: [analysisData.careerBusinessImpact],
                                     whatToMonitor: analysisData.indicatorsToWatch,
-                                    confidenceLevel: 'high',
+                                    confidenceLevel: analysisData.confidenceLevel || 'high',
+                                    modelVersion: analysisData.modelVersion || 'gemini-1.5-flash',
                                 },
                             },
                         },
@@ -605,10 +600,68 @@ let IngestionService = IngestionService_1 = class IngestionService {
             totalArticles,
         };
     }
+    async reanalyzeArticleWithAi(articleId) {
+        const article = await this.prisma.article.findUnique({
+            where: { id: articleId },
+            include: { source: true, analyses: true },
+        });
+        if (!article) {
+            throw new Error(`Article ${articleId} not found`);
+        }
+        const title = article.title;
+        const summary = article.summary || article.content?.slice(0, 300) || title;
+        const sourceName = article.source?.name || 'National Media';
+        let dossier = this.generateIntelligenceDossier(title, summary, sourceName);
+        if (this.aiService.isAvailable()) {
+            const aiDossier = await this.aiService.generateIntelligence(title, summary, sourceName);
+            if (aiDossier)
+                dossier = aiDossier;
+        }
+        if (article.analyses && article.analyses.length > 0) {
+            await this.prisma.articleAnalysis.update({
+                where: { id: article.analyses[0].id },
+                data: {
+                    whatChanged: dossier.whatHappened,
+                    whyItMatters: dossier.whyItHappened,
+                    bdImplications: dossier.bdImplications,
+                    firstOrderEffects: [dossier.careerBusinessImpact],
+                    secondOrderEffects: [dossier.whatHappensNext],
+                    opportunities: [dossier.careerBusinessImpact],
+                    whatToMonitor: dossier.indicatorsToWatch,
+                    confidenceLevel: dossier.confidenceLevel,
+                    modelVersion: dossier.modelVersion || 'gemini-1.5-flash',
+                },
+            });
+        }
+        else {
+            await this.prisma.articleAnalysis.create({
+                data: {
+                    articleId: article.id,
+                    whatChanged: dossier.whatHappened,
+                    whyItMatters: dossier.whyItHappened,
+                    bdImplications: dossier.bdImplications,
+                    firstOrderEffects: [dossier.careerBusinessImpact],
+                    secondOrderEffects: [dossier.whatHappensNext],
+                    risks: ['Policy implementation delays', 'Market volatility'],
+                    opportunities: [dossier.careerBusinessImpact],
+                    whatToMonitor: dossier.indicatorsToWatch,
+                    confidenceLevel: dossier.confidenceLevel,
+                    modelVersion: dossier.modelVersion || 'gemini-1.5-flash',
+                },
+            });
+        }
+        return {
+            success: true,
+            articleId,
+            modelVersion: dossier.modelVersion || 'gemini-1.5-flash',
+            dossier,
+        };
+    }
 };
 IngestionService = IngestionService_1 = __decorate([
     Injectable(),
-    __metadata("design:paramtypes", [PrismaService])
+    __metadata("design:paramtypes", [PrismaService,
+        AiService])
 ], IngestionService);
 export { IngestionService };
 //# sourceMappingURL=ingestion.service.js.map

@@ -12,12 +12,16 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InterestsService } from './interests.service.js';
+import { IngestionService } from '../ingestion/ingestion.service.js';
 import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
 
 @ApiTags('Interests')
 @Controller('api/v1')
 export class InterestsController {
-  constructor(private readonly interestsService: InterestsService) {}
+  constructor(
+    private readonly interestsService: InterestsService,
+    private readonly ingestionService: IngestionService,
+  ) {}
 
   @Public()
   @Get('interests/categories')
@@ -48,11 +52,15 @@ export class InterestsController {
       slug?: string;
       icon?: string;
       description?: string;
+      keywords?: string[];
+      negativeKeywords?: string[];
       sortOrder?: number;
       isActive?: boolean;
     },
   ) {
-    return this.interestsService.createCategory(body);
+    const res = await this.interestsService.createCategory(body);
+    this.ingestionService.clearRulesCache();
+    return res;
   }
 
   @Patch('admin/interests/:id')
@@ -68,11 +76,15 @@ export class InterestsController {
       slug?: string;
       icon?: string;
       description?: string;
+      keywords?: string[];
+      negativeKeywords?: string[];
       sortOrder?: number;
       isActive?: boolean;
     },
   ) {
-    return this.interestsService.updateCategory(id, body);
+    const res = await this.interestsService.updateCategory(id, body);
+    this.ingestionService.clearRulesCache();
+    return res;
   }
 
   @Delete('admin/interests/:id')
@@ -80,7 +92,17 @@ export class InterestsController {
   @Roles('ADMIN')
   @ApiOperation({ summary: 'Admin: Delete interest category' })
   async deleteCategory(@Param('id') id: string) {
-    return this.interestsService.deleteCategory(id);
+    const res = await this.interestsService.deleteCategory(id);
+    this.ingestionService.clearRulesCache();
+    return res;
+  }
+
+  @Post('admin/interests/reclassify')
+  @ApiBearerAuth()
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Admin: Reclassify recent articles using dynamic rules' })
+  async reclassifyArticles() {
+    return this.ingestionService.reclassifyArticles(300);
   }
 
   // ─── User Profile Endpoints ──────────────────────────────────────────────

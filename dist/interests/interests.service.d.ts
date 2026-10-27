@@ -10,6 +10,8 @@ export declare class InterestsService {
         nameEn: string;
         nameBn: string;
         icon: string | null;
+        keywords: string[];
+        negativeKeywords: string[];
         sortOrder: number;
     }[]>;
     getAllAdminCategories(): Promise<{
@@ -25,6 +27,8 @@ export declare class InterestsService {
         nameEn: string;
         nameBn: string;
         icon: string | null;
+        keywords: string[];
+        negativeKeywords: string[];
         sortOrder: number;
     }[]>;
     createCategory(data: {
@@ -33,6 +37,8 @@ export declare class InterestsService {
         slug?: string;
         icon?: string;
         description?: string;
+        keywords?: string[];
+        negativeKeywords?: string[];
         sortOrder?: number;
         isActive?: boolean;
     }): Promise<{
@@ -43,6 +49,8 @@ export declare class InterestsService {
         nameEn: string;
         nameBn: string;
         icon: string | null;
+        keywords: string[];
+        negativeKeywords: string[];
         sortOrder: number;
     }>;
     updateCategory(id: string, data: {
@@ -51,6 +59,8 @@ export declare class InterestsService {
         slug?: string;
         icon?: string;
         description?: string;
+        keywords?: string[];
+        negativeKeywords?: string[];
         sortOrder?: number;
         isActive?: boolean;
     }): Promise<{
@@ -61,6 +71,8 @@ export declare class InterestsService {
         nameEn: string;
         nameBn: string;
         icon: string | null;
+        keywords: string[];
+        negativeKeywords: string[];
         sortOrder: number;
     }>;
     deleteCategory(id: string): Promise<{
@@ -76,6 +88,8 @@ export declare class InterestsService {
             nameEn: string;
             nameBn: string;
             icon: string | null;
+            keywords: string[];
+            negativeKeywords: string[];
             sortOrder: number;
         };
     } & {
@@ -93,6 +107,8 @@ export declare class InterestsService {
             nameEn: string;
             nameBn: string;
             icon: string | null;
+            keywords: string[];
+            negativeKeywords: string[];
             sortOrder: number;
         };
     } & {

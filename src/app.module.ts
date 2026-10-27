@@ -9,6 +9,7 @@ import { SourcesModule } from './sources/sources.module.js';
 import { ArticlesModule } from './articles/articles.module.js';
 import { IngestionModule } from './ingestion/ingestion.module.js';
 import { IndicatorsModule } from './indicators/indicators.module.js';
+import { AiModule } from './ai/ai.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { RolesGuard } from './auth/roles.guard.js';
 
@@ -23,6 +24,7 @@ import { RolesGuard } from './auth/roles.guard.js';
     ArticlesModule,
     IngestionModule,
     IndicatorsModule,
+    AiModule,
   ],
   providers: [
     {

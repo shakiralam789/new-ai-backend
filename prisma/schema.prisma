@@ -86,14 +86,16 @@ model UserPreference {
 }
 
 model InterestCategory {
-  id          String @id @default(uuid())
-  slug        String @unique
-  nameEn      String @map("name_en")
-  nameBn      String @map("name_bn")
-  description String?
-  icon        String?
-  sortOrder   Int    @default(0) @map("sort_order")
-  isActive    Boolean @default(true) @map("is_active")
+  id               String   @id @default(uuid())
+  slug             String   @unique
+  nameEn           String   @map("name_en")
+  nameBn           String   @map("name_bn")
+  description      String?
+  icon             String?
+  keywords         String[] @default([])
+  negativeKeywords String[] @default([]) @map("negative_keywords")
+  sortOrder        Int      @default(0) @map("sort_order")
+  isActive         Boolean  @default(true) @map("is_active")
 
   userInterests  UserInterest[]
   interestScores UserInterestScore[]

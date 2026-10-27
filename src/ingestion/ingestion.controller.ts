@@ -1,4 +1,4 @@
-import { Controller, Post, Get, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Post, Param, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { IngestionService } from './ingestion.service.js';
 import { Roles } from '../common/decorators/index.js';
@@ -16,4 +16,13 @@ export class IngestionController {
   async triggerIngestion() {
     return this.ingestionService.ingestAllSources();
   }
+
+  @Post('analyze/:articleId')
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Trigger AI intelligence analysis for a specific article' })
+  async reanalyzeArticle(@Param('articleId') articleId: string) {
+    return this.ingestionService.reanalyzeArticleWithAi(articleId);
+  }
 }
+

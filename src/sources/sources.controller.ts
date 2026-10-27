@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Param, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SourcesService } from './sources.service.js';
 import { Roles } from '../common/decorators/index.js';
@@ -22,6 +22,13 @@ export class SourcesController {
     });
   }
 
+  @Post()
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Create new source' })
+  async create(@Body() body: any) {
+    return this.sourcesService.create(body);
+  }
+
   @Get('health')
   @Roles('ADMIN')
   @ApiOperation({ summary: 'Get source ingestion health' })
@@ -41,5 +48,12 @@ export class SourcesController {
   @ApiOperation({ summary: 'Update source settings' })
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.sourcesService.update(id, body);
+  }
+
+  @Delete(':id')
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Delete source' })
+  async delete(@Param('id') id: string) {
+    return this.sourcesService.delete(id);
   }
 }

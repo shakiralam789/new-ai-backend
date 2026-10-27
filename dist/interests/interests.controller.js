@@ -13,11 +13,14 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Get, Put, Post, Patch, Delete, Body, Param, HttpCode, HttpStatus, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InterestsService } from './interests.service.js';
+import { IngestionService } from '../ingestion/ingestion.service.js';
 import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
 let InterestsController = class InterestsController {
     interestsService;
-    constructor(interestsService) {
+    ingestionService;
+    constructor(interestsService, ingestionService) {
         this.interestsService = interestsService;
+        this.ingestionService = ingestionService;
     }
     async getCategories() {
         return this.interestsService.getAllCategories();
@@ -26,13 +29,22 @@ let InterestsController = class InterestsController {
         return this.interestsService.getAllAdminCategories();
     }
     async createCategory(body) {
-        return this.interestsService.createCategory(body);
+        const res = await this.interestsService.createCategory(body);
+        this.ingestionService.clearRulesCache();
+        return res;
     }
     async updateCategory(id, body) {
-        return this.interestsService.updateCategory(id, body);
+        const res = await this.interestsService.updateCategory(id, body);
+        this.ingestionService.clearRulesCache();
+        return res;
     }
     async deleteCategory(id) {
-        return this.interestsService.deleteCategory(id);
+        const res = await this.interestsService.deleteCategory(id);
+        this.ingestionService.clearRulesCache();
+        return res;
+    }
+    async reclassifyArticles() {
+        return this.ingestionService.reclassifyArticles(300);
     }
     async getMyInterests(userId) {
         return this.interestsService.getUserInterests(userId);
@@ -93,6 +105,15 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], InterestsController.prototype, "deleteCategory", null);
 __decorate([
+    Post('admin/interests/reclassify'),
+    ApiBearerAuth(),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Admin: Reclassify recent articles using dynamic rules' }),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Promise)
+], InterestsController.prototype, "reclassifyArticles", null);
+__decorate([
     Get('users/me/interests'),
     ApiBearerAuth(),
     ApiOperation({ summary: 'Get current user interests' }),
@@ -124,7 +145,8 @@ __decorate([
 InterestsController = __decorate([
     ApiTags('Interests'),
     Controller('api/v1'),
-    __metadata("design:paramtypes", [InterestsService])
+    __metadata("design:paramtypes", [InterestsService,
+        IngestionService])
 ], InterestsController);
 export { InterestsController };
 //# sourceMappingURL=interests.controller.js.map

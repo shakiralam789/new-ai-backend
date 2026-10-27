@@ -8,16 +8,16 @@ export declare class PublicSourcesController {
         createdAt: Date;
         updatedAt: Date;
         category: import("@prisma/client").$Enums.SourceCategory;
-        isEnabled: boolean;
+        language: string;
         domain: string;
         country: string;
-        language: string;
         topicCoverage: string[];
         reliabilityRating: number;
         reliabilityNotes: string | null;
         ingestionMethod: import("@prisma/client").$Enums.IngestionMethod;
         feedUrl: string | null;
         apiEndpoint: string | null;
+        isEnabled: boolean;
         fetchIntervalMins: number;
         lastFetchAt: Date | null;
         lastFetchError: string | null;

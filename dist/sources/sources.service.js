@@ -31,11 +31,32 @@ let SourcesService = class SourcesService {
             throw new NotFoundException('Source not found');
         return source;
     }
+    async create(data) {
+        return this.prisma.newsSource.create({
+            data: {
+                name: data.name.trim(),
+                domain: data.domain.trim(),
+                feedUrl: data.feedUrl.trim(),
+                ingestionMethod: 'RSS',
+                category: data.category || 'NEWSPAPER',
+                language: data.language || 'bn',
+                reliabilityRating: data.reliabilityRating || 85,
+                fetchIntervalMins: data.fetchIntervalMins || 30,
+                isEnabled: data.isEnabled ?? true,
+            },
+        });
+    }
     async update(id, data) {
         await this.findById(id);
         return this.prisma.newsSource.update({
             where: { id },
             data,
+        });
+    }
+    async delete(id) {
+        await this.findById(id);
+        return this.prisma.newsSource.delete({
+            where: { id },
         });
     }
     async getSourceHealth() {

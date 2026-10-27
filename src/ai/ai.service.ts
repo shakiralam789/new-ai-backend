@@ -1,0 +1,139 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { GoogleGenerativeAI } from '@google/generative-ai';
+
+export interface IntelligenceDossier {
+  whatHappened: string;
+  whyItHappened: string;
+  bdImplications: string;
+  careerBusinessImpact: string;
+  whatHappensNext: string;
+  indicatorsToWatch: string[];
+  topics?: string[];
+  confidenceLevel: 'high' | 'medium' | 'low';
+  sentiment?: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL';
+  modelVersion?: string;
+}
+
+
+@Injectable()
+export class AiService {
+  private readonly logger = new Logger(AiService.name);
+  private genAI: GoogleGenerativeAI | null = null;
+  private readonly candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+
+  constructor(private readonly config: ConfigService) {
+    this.initGemini();
+  }
+
+  private initGemini() {
+    const apiKey = this.config.get<string>('GEMINI_API_KEY');
+    if (apiKey && apiKey.trim().length > 0) {
+      try {
+        this.genAI = new GoogleGenerativeAI(apiKey.trim());
+        this.logger.log(`🤖 Google Gemini AI client initialized successfully.`);
+      } catch (err: any) {
+        this.logger.error(`Failed to initialize Google Gemini client: ${err.message}`);
+      }
+    } else {
+      this.logger.warn(
+        `⚠️ GEMINI_API_KEY is not set. Intelligent analysis will use heuristic rules fallback. Add GEMINI_API_KEY to backend/.env to activate real AI.`,
+      );
+    }
+  }
+
+  isAvailable(): boolean {
+    return !!this.genAI;
+  }
+
+  async generateIntelligence(
+    title: string,
+    summary: string,
+    sourceName: string,
+  ): Promise<IntelligenceDossier | null> {
+    if (!this.genAI) return null;
+
+    const prompt = `You are a senior strategic intelligence analyst specialized in Bangladesh (economic, career, and predictive radar).
+Analyze the following news item:
+Title: "${title}"
+Source: "${sourceName}"
+Summary / Content: "${summary}"
+
+Generate a 6-question strategic intelligence dossier in valid JSON matching this schema:
+{
+  "whatHappened": "Concise factual 1-2 sentence core event summary",
+  "whyItHappened": "Underlying macroeconomic, regulatory, supply chain, or political driver (1-2 sentences)",
+  "bdImplications": "Specific significance for Bangladesh economy, dollar liquidity, inflation, or public governance (1-2 sentences)",
+  "careerBusinessImpact": "Concrete impact on local businesses, corporate margins, exports, or employment/careers (1-2 sentences)",
+  "whatHappensNext": "Plausible predictive forward-looking scenario expected in the next 30-90 days (1-2 sentences)",
+  "indicatorsToWatch": ["2-3 specific policy decisions, market benchmarks, or official statistics to monitor"],
+  "topics": ["1 to 2 most accurate category slugs from this exact allowed list: sports, economy-inflation, banking-finance, forex-remittance, jobs-recruitment, politics-governance, software-engineering, ai-automation, logistics-freight, energy-fuel, food-agriculture, healthcare, education, infrastructure, global-affairs, culture-society"],
+  "sentiment": "POSITIVE" or "NEGATIVE" or "NEUTRAL"
+}
+Note: If the article is about wars, conflict, geopolitics, UN investigations, or foreign affairs, classify as 'global-affairs' or 'politics-governance', NEVER as 'sports'.
+Strictly output raw JSON matching this schema.`;
+
+    for (const modelName of this.candidateModels) {
+      try {
+        const model = this.genAI.getGenerativeModel({
+          model: modelName,
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.2,
+            maxOutputTokens: 800,
+          },
+        });
+
+        const result = await model.generateContent(prompt);
+        const text = result.response.text();
+        const parsed = JSON.parse(text);
+
+        const allowedTopics = [
+          'sports',
+          'economy-inflation',
+          'banking-finance',
+          'forex-remittance',
+          'jobs-recruitment',
+          'politics-governance',
+          'software-engineering',
+          'ai-automation',
+          'logistics-freight',
+          'energy-fuel',
+          'food-agriculture',
+          'healthcare',
+          'education',
+          'infrastructure',
+          'global-affairs',
+          'culture-society',
+        ];
+
+        const validTopics = Array.isArray(parsed.topics)
+          ? parsed.topics.filter((t: string) => allowedTopics.includes(t))
+          : [];
+
+        return {
+          whatHappened: parsed.whatHappened || summary,
+          whyItHappened: parsed.whyItHappened || 'Market adjustment and regulatory governance.',
+          bdImplications: parsed.bdImplications || 'Affects national economic momentum and public administrative clarity.',
+          careerBusinessImpact:
+            parsed.careerBusinessImpact || 'Market participants should assess operating cost impacts.',
+          whatHappensNext:
+            parsed.whatHappensNext || 'Further administrative guidance expected within the coming quarter.',
+          indicatorsToWatch:
+            Array.isArray(parsed.indicatorsToWatch) && parsed.indicatorsToWatch.length > 0
+              ? parsed.indicatorsToWatch
+              : ['Bangladesh Bank bulletins', 'Market prices'],
+          topics: validTopics.length > 0 ? validTopics : undefined,
+          confidenceLevel: 'high',
+          sentiment: parsed.sentiment || 'NEUTRAL',
+          modelVersion: modelName,
+        };
+      } catch (err: any) {
+        this.logger.warn(`Gemini model ${modelName} error: ${err.message}. Trying next candidate...`);
+      }
+    }
+
+    return null;
+  }
+}
+

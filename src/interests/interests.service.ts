@@ -47,6 +47,8 @@ export class InterestsService {
     slug?: string;
     icon?: string;
     description?: string;
+    keywords?: string[];
+    negativeKeywords?: string[];
     sortOrder?: number;
     isActive?: boolean;
   }) {
@@ -79,6 +81,8 @@ export class InterestsService {
         nameBn: data.nameBn?.trim() || data.nameEn.trim(),
         icon: data.icon?.trim() || '📌',
         description: data.description?.trim(),
+        keywords: Array.isArray(data.keywords) ? data.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean) : [],
+        negativeKeywords: Array.isArray(data.negativeKeywords) ? data.negativeKeywords.map((k) => k.trim().toLowerCase()).filter(Boolean) : [],
         sortOrder,
         isActive: data.isActive !== undefined ? data.isActive : true,
       },
@@ -93,6 +97,8 @@ export class InterestsService {
       slug?: string;
       icon?: string;
       description?: string;
+      keywords?: string[];
+      negativeKeywords?: string[];
       sortOrder?: number;
       isActive?: boolean;
     },
@@ -121,11 +127,14 @@ export class InterestsService {
         ...(data.slug !== undefined ? { slug: data.slug.trim() } : {}),
         ...(data.icon !== undefined ? { icon: data.icon.trim() } : {}),
         ...(data.description !== undefined ? { description: data.description.trim() } : {}),
+        ...(data.keywords !== undefined ? { keywords: Array.isArray(data.keywords) ? data.keywords.map((k) => k.trim().toLowerCase()).filter(Boolean) : [] } : {}),
+        ...(data.negativeKeywords !== undefined ? { negativeKeywords: Array.isArray(data.negativeKeywords) ? data.negativeKeywords.map((k) => k.trim().toLowerCase()).filter(Boolean) : [] } : {}),
         ...(data.sortOrder !== undefined ? { sortOrder: data.sortOrder } : {}),
         ...(data.isActive !== undefined ? { isActive: data.isActive } : {}),
       },
     });
   }
+
 
   async deleteCategory(id: string) {
     const existing = await this.prisma.interestCategory.findUnique({

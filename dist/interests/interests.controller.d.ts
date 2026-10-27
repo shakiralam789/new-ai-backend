@@ -1,7 +1,9 @@
 import { InterestsService } from './interests.service.js';
+import { IngestionService } from '../ingestion/ingestion.service.js';
 export declare class InterestsController {
     private readonly interestsService;
-    constructor(interestsService: InterestsService);
+    private readonly ingestionService;
+    constructor(interestsService: InterestsService, ingestionService: IngestionService);
     getCategories(): Promise<{
         id: string;
         isActive: boolean;
@@ -10,6 +12,8 @@ export declare class InterestsController {
         nameEn: string;
         nameBn: string;
         icon: string | null;
+        keywords: string[];
+        negativeKeywords: string[];
         sortOrder: number;
     }[]>;
     getAdminCategories(): Promise<{
@@ -25,6 +29,8 @@ export declare class InterestsController {
         nameEn: string;
         nameBn: string;
         icon: string | null;
+        keywords: string[];
+        negativeKeywords: string[];
         sortOrder: number;
     }[]>;
     createCategory(body: {
@@ -33,6 +39,8 @@ export declare class InterestsController {
         slug?: string;
         icon?: string;
         description?: string;
+        keywords?: string[];
+        negativeKeywords?: string[];
         sortOrder?: number;
         isActive?: boolean;
     }): Promise<{
@@ -43,6 +51,8 @@ export declare class InterestsController {
         nameEn: string;
         nameBn: string;
         icon: string | null;
+        keywords: string[];
+        negativeKeywords: string[];
         sortOrder: number;
     }>;
     updateCategory(id: string, body: {
@@ -51,6 +61,8 @@ export declare class InterestsController {
         slug?: string;
         icon?: string;
         description?: string;
+        keywords?: string[];
+        negativeKeywords?: string[];
         sortOrder?: number;
         isActive?: boolean;
     }): Promise<{
@@ -61,11 +73,18 @@ export declare class InterestsController {
         nameEn: string;
         nameBn: string;
         icon: string | null;
+        keywords: string[];
+        negativeKeywords: string[];
         sortOrder: number;
     }>;
     deleteCategory(id: string): Promise<{
         success: boolean;
         message: string;
+    }>;
+    reclassifyArticles(): Promise<{
+        success: boolean;
+        articlesProcessed: number;
+        activeRulesCount: number;
     }>;
     getMyInterests(userId: string): Promise<({
         category: {
@@ -76,6 +95,8 @@ export declare class InterestsController {
             nameEn: string;
             nameBn: string;
             icon: string | null;
+            keywords: string[];
+            negativeKeywords: string[];
             sortOrder: number;
         };
     } & {
@@ -95,6 +116,8 @@ export declare class InterestsController {
             nameEn: string;
             nameBn: string;
             icon: string | null;
+            keywords: string[];
+            negativeKeywords: string[];
             sortOrder: number;
         };
     } & {
