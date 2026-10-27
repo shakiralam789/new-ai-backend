@@ -194,11 +194,14 @@ let ArticlesService = class ArticlesService {
             meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
         };
     }
-    async addFeedback(userId, articleId, type) {
+    async addFeedback(userId, articleId, rawType) {
         await this.findById(articleId);
+        const mappedType = (rawType === 'helpful' || rawType === 'RELEVANT' || rawType === 'MORE_LIKE_THIS')
+            ? 'RELEVANT'
+            : 'IRRELEVANT';
         return this.prisma.userFeedback.upsert({
-            where: { userId_articleId_type: { userId, articleId, type: type } },
-            create: { userId, articleId, type: type },
+            where: { userId_articleId_type: { userId, articleId, type: mappedType } },
+            create: { userId, articleId, type: mappedType },
             update: {},
         });
     }

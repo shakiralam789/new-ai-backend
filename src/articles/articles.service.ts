@@ -217,11 +217,14 @@ export class ArticlesService {
     };
   }
 
-  async addFeedback(userId: string, articleId: string, type: string) {
+  async addFeedback(userId: string, articleId: string, rawType: string) {
     await this.findById(articleId);
+    const mappedType = (rawType === 'helpful' || rawType === 'RELEVANT' || rawType === 'MORE_LIKE_THIS')
+      ? 'RELEVANT'
+      : 'IRRELEVANT';
     return this.prisma.userFeedback.upsert({
-      where: { userId_articleId_type: { userId, articleId, type: type as any } },
-      create: { userId, articleId, type: type as any },
+      where: { userId_articleId_type: { userId, articleId, type: mappedType as any } },
+      create: { userId, articleId, type: mappedType as any },
       update: {},
     });
   }

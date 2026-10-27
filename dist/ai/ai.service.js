@@ -15,7 +15,7 @@ let AiService = AiService_1 = class AiService {
     config;
     logger = new Logger(AiService_1.name);
     genAI = null;
-    candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+    candidateModels = ['gemini-1.5-flash', 'gemini-1.5-flash-8b', 'gemini-2.0-flash-exp'];
     constructor(config) {
         this.config = config;
         this.initGemini();
@@ -67,7 +67,7 @@ Strictly output raw JSON matching this schema.`;
                     generationConfig: {
                         responseMimeType: 'application/json',
                         temperature: 0.2,
-                        maxOutputTokens: 800,
+                        maxOutputTokens: 2048,
                     },
                 });
                 const result = await model.generateContent(prompt);
@@ -94,6 +94,7 @@ Strictly output raw JSON matching this schema.`;
                 const validTopics = Array.isArray(parsed.topics)
                     ? parsed.topics.filter((t) => allowedTopics.includes(t))
                     : [];
+                this.logger.log(`✅ [AI Engine] Successfully generated strategic dossier via ${modelName} for "${title.slice(0, 45)}..."`);
                 return {
                     whatHappened: parsed.whatHappened || summary,
                     whyItHappened: parsed.whyItHappened || 'Market adjustment and regulatory governance.',
@@ -110,7 +111,7 @@ Strictly output raw JSON matching this schema.`;
                 };
             }
             catch (err) {
-                this.logger.warn(`Gemini model ${modelName} error: ${err.message}. Trying next candidate...`);
+                this.logger.warn(`AI model ${modelName} error: ${err.message}. Trying next candidate...`);
             }
         }
         return null;

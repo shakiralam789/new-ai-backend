@@ -20,7 +20,7 @@ export interface IntelligenceDossier {
 export class AiService {
   private readonly logger = new Logger(AiService.name);
   private genAI: GoogleGenerativeAI | null = null;
-  private readonly candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+  private readonly candidateModels = ['gemini-1.5-flash', 'gemini-1.5-flash-8b', 'gemini-2.0-flash-exp'];
 
   constructor(private readonly config: ConfigService) {
     this.initGemini();
@@ -80,7 +80,7 @@ Strictly output raw JSON matching this schema.`;
           generationConfig: {
             responseMimeType: 'application/json',
             temperature: 0.2,
-            maxOutputTokens: 800,
+            maxOutputTokens: 2048,
           },
         });
 
@@ -111,6 +111,10 @@ Strictly output raw JSON matching this schema.`;
           ? parsed.topics.filter((t: string) => allowedTopics.includes(t))
           : [];
 
+        this.logger.log(
+          `✅ [AI Engine] Successfully generated strategic dossier via ${modelName} for "${title.slice(0, 45)}..."`,
+        );
+
         return {
           whatHappened: parsed.whatHappened || summary,
           whyItHappened: parsed.whyItHappened || 'Market adjustment and regulatory governance.',
@@ -129,7 +133,7 @@ Strictly output raw JSON matching this schema.`;
           modelVersion: modelName,
         };
       } catch (err: any) {
-        this.logger.warn(`Gemini model ${modelName} error: ${err.message}. Trying next candidate...`);
+        this.logger.warn(`AI model ${modelName} error: ${err.message}. Trying next candidate...`);
       }
     }
 

@@ -288,7 +288,7 @@ export declare class ArticlesService {
             totalPages: number;
         };
     }>;
-    addFeedback(userId: string, articleId: string, type: string): Promise<{
+    addFeedback(userId: string, articleId: string, rawType: string): Promise<{
         id: string;
         createdAt: Date;
         userId: string;
