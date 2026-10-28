@@ -86,6 +86,10 @@ let IngestionService = IngestionService_1 = class IngestionService {
             text = String(str);
         }
         return text
+            .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, ' ')
+            .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, ' ')
+            .replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, ' ')
+            .replace(/\{"@context"[\s\S]*?\}(?:\s*\{"@context"[\s\S]*?\})*/g, ' ')
             .replace(/<[^>]*>/g, ' ')
             .replace(/&amp;/g, '&')
             .replace(/&lt;/g, '<')

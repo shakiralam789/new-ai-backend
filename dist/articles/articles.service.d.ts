@@ -232,6 +232,7 @@ export declare class ArticlesService {
         language?: string | null;
     }): Promise<string | null>;
     private scrapeWebArticle;
+    private isValidNewsParagraph;
     saveArticle(userId: string, articleId: string): Promise<{
         id: string;
         createdAt: Date;

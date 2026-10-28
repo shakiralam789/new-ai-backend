@@ -262,20 +262,33 @@ export class ArticlesService {
       });
       clearTimeout(timeout);
       if (!res.ok) return null;
-      const html = await res.text();
+      let html = await res.text();
       if (html.includes('Cloudflare') || html.includes('Attention Required')) return null;
+
+      // 1. Strip all scripts, styles, noscript, and iframe tags and their inner content
+      html = html
+        .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, ' ')
+        .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, ' ')
+        .replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, ' ')
+        .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, ' ');
 
       const pMatches = html.match(/<p[^>]*>([\s\S]*?)<\/p>/gi);
       if (pMatches && pMatches.length > 2) {
         const cleanParagraphs = pMatches
-          .map((p) => p.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim())
-          .filter(
-            (text) =>
-              text.length > 60 &&
-              !text.toLowerCase().includes('cookie') &&
-              !text.toLowerCase().includes('rights reserved') &&
-              !text.toLowerCase().includes('privacy policy'),
-          );
+          .map((p) =>
+            p
+              .replace(/<[^>]*>/g, ' ')
+              .replace(/&amp;/g, '&')
+              .replace(/&lt;/g, '<')
+              .replace(/&gt;/g, '>')
+              .replace(/&quot;/g, '"')
+              .replace(/&#039;/g, "'")
+              .replace(/&nbsp;/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          )
+          .filter((text) => this.isValidNewsParagraph(text));
+
         if (cleanParagraphs.length >= 2) {
           return cleanParagraphs.join('\n\n');
         }
@@ -284,6 +297,48 @@ export class ArticlesService {
       // ignore
     }
     return null;
+  }
+
+  private isValidNewsParagraph(text: string): boolean {
+    if (!text || text.length < 35) return false;
+    // Reject JSON-LD or script remnants
+    if (
+      text.startsWith('{') ||
+      text.includes('@context') ||
+      text.includes('schema.org') ||
+      text.includes('"@type"') ||
+      text.includes('itemListElement')
+    ) {
+      return false;
+    }
+    // Reject cookie / policy / publisher boilerplate / navigation menus
+    const lower = text.toLowerCase();
+    if (
+      lower.includes('cookie') ||
+      lower.includes('rights reserved') ||
+      lower.includes('privacy policy') ||
+      lower.includes('terms of service') ||
+      lower.includes('developed by') ||
+      lower.includes('channeli.tv') ||
+      lower.includes('channelionline') ||
+      text.includes('রেডিও ভূমি') ||
+      text.includes('আইস্ক্রিন') ||
+      text.includes('সর্বস্বত্ব সংরক্ষিত') ||
+      text.includes('প্রকাশক:') ||
+      text.includes('সম্পাদক:') ||
+      text.includes('লাইভ টিভি') ||
+      text.includes('খুঁজুন অনুসরণ করুন') ||
+      (text.includes('রাজনীতি') && text.includes('অর্থনীতি') && text.includes('খেলা')) ||
+      text.includes('গুগল পছন্দে যুক্ত করুন') ||
+      text.includes('আরও পড়ুন') ||
+      text.includes('এই মুহূর্তে পাঠকপ্রিয়') ||
+      text.includes('পরবর্তী সংবাদ প্রস্তুত হচ্ছে') ||
+      text.includes('ইমপ্রেস টেলিফিল্ম') ||
+      text.includes('হৃদয়ে বাংলাদেশ')
+    ) {
+      return false;
+    }
+    return true;
   }
 
   async saveArticle(userId: string, articleId: string) {
