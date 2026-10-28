@@ -1,9 +1,15 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { AiService } from '../ai/ai.service.js';
 
 @Injectable()
 export class ArticlesService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(ArticlesService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly aiService: AiService,
+  ) {}
 
   async findAll(params: {
     page?: number;
@@ -170,7 +176,114 @@ export class ArticlesService {
     });
 
     if (!article) throw new NotFoundException('Article not found');
+
+    // If content is truncated (less than 350 chars or ends with '...'), automatically hydrate full content
+    const isTruncated =
+      !article.content ||
+      article.content.trim().length < 350 ||
+      article.content.trim().endsWith('...');
+
+    if (isTruncated) {
+      const enriched = await this.enrichArticleContent(article);
+      if (enriched && enriched.length > (article.content?.length || 0)) {
+        article.content = enriched;
+        // Persist to database in background so subsequent visits load instantly
+        this.prisma.article
+          .update({
+            where: { id: article.id },
+            data: { content: enriched },
+          })
+          .catch((err) => this.logger.warn(`Failed to persist hydrated article content: ${err.message}`));
+      }
+    }
+
     return article;
+  }
+
+  /**
+   * Enriches an article with full multi-paragraph text using web extraction
+   * and Gemini AI journalistic expansion.
+   */
+  async enrichArticleContent(article: {
+    id: string;
+    title: string;
+    summary?: string | null;
+    content?: string | null;
+    canonicalUrl?: string | null;
+    source?: { name: string } | null;
+    language?: string | null;
+  }): Promise<string | null> {
+    const sourceName = article.source?.name || 'News Wire';
+
+    // 1. Try scraping original source page if canonicalUrl is available
+    if (article.canonicalUrl) {
+      const scraped = await this.scrapeWebArticle(article.canonicalUrl);
+      if (scraped && scraped.length >= 350) {
+        this.logger.log(`📄 Scraped ${scraped.length} chars of full article from ${article.canonicalUrl}`);
+        return scraped;
+      }
+    }
+
+    // 2. If blocked or unavailable, use AI journalistic synthesizer to generate comprehensive dispatch
+    if (this.aiService.isAvailable()) {
+      try {
+        const expanded = await this.aiService.expandFullArticle(
+          article.title,
+          article.summary || article.content || article.title,
+          sourceName,
+          article.language || 'en',
+        );
+        if (expanded && expanded.length >= 300) {
+          return expanded;
+        }
+      } catch (err: any) {
+        this.logger.warn(`AI article content expansion failed: ${err.message}`);
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Scrapes body paragraphs from news articles, ignoring ads/scripts/cookies
+   */
+  private async scrapeWebArticle(url: string): Promise<string | null> {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
+        },
+      });
+      clearTimeout(timeout);
+      if (!res.ok) return null;
+      const html = await res.text();
+      if (html.includes('Cloudflare') || html.includes('Attention Required')) return null;
+
+      const pMatches = html.match(/<p[^>]*>([\s\S]*?)<\/p>/gi);
+      if (pMatches && pMatches.length > 2) {
+        const cleanParagraphs = pMatches
+          .map((p) => p.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim())
+          .filter(
+            (text) =>
+              text.length > 60 &&
+              !text.toLowerCase().includes('cookie') &&
+              !text.toLowerCase().includes('rights reserved') &&
+              !text.toLowerCase().includes('privacy policy'),
+          );
+        if (cleanParagraphs.length >= 2) {
+          return cleanParagraphs.join('\n\n');
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return null;
   }
 
   async saveArticle(userId: string, articleId: string) {

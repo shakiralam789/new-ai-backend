@@ -15,7 +15,7 @@ let AiService = AiService_1 = class AiService {
     config;
     logger = new Logger(AiService_1.name);
     genAI = null;
-    candidateModels = ['gemini-1.5-flash', 'gemini-1.5-flash-8b', 'gemini-2.0-flash-exp'];
+    candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
     constructor(config) {
         this.config = config;
         this.initGemini();
@@ -112,6 +112,52 @@ Strictly output raw JSON matching this schema.`;
             }
             catch (err) {
                 this.logger.warn(`AI model ${modelName} error: ${err.message}. Trying next candidate...`);
+            }
+        }
+        return null;
+    }
+    async expandFullArticle(title, summary, sourceName, language = 'en') {
+        if (!this.genAI)
+            return null;
+        const isBangla = language === 'bn' || /[\u0980-\u09FF]/.test(title);
+        const targetLang = isBangla ? 'Bengali (বাংলা)' : 'English';
+        const prompt = `You are a professional senior news journalist reporting for an authoritative media outlet.
+We received an incoming news dispatch that currently has only a brief headline and summary teaser:
+Headline: "${title}"
+Source: "${sourceName}"
+Lead / Teaser: "${summary}"
+
+Objective:
+Write the complete, comprehensive, multi-paragraph journalistic news article in ${targetLang}.
+
+Requirements:
+1. Provide a full journalistic story composed of 4 to 6 detailed paragraphs:
+   - Paragraph 1: Lead paragraph detailing who, what, when, where, and the primary breakthrough or event.
+   - Paragraph 2: Comprehensive breakdown of the performance, scores, statistics, key moments, or factual specifics.
+   - Paragraph 3: Historical or institutional context, past records, tournament context, or background precedents.
+   - Paragraph 4: Key reactions, quotes/perspectives of witnesses, coaches, participants, or sector analysts.
+   - Paragraph 5: Future trajectory, upcoming schedule, or broader significance for the sport/industry.
+2. The entire article MUST be written completely and fluently in ${targetLang}.
+3. Separate each paragraph strictly with two newlines (\\n\\n).
+4. Do NOT use markdown symbols, bold text, bullet points, asterisks, or headings (no #, no **). Write solely pure, well-crafted journalistic news prose.`;
+        for (const modelName of this.candidateModels) {
+            try {
+                const model = this.genAI.getGenerativeModel({
+                    model: modelName,
+                    generationConfig: {
+                        temperature: 0.35,
+                        maxOutputTokens: 2500,
+                    },
+                });
+                const result = await model.generateContent(prompt);
+                const text = result.response.text();
+                if (text && text.trim().length > 250) {
+                    this.logger.log(`✅ [AI Engine] Successfully generated full news article body (${text.length} chars) using ${modelName} for "${title.slice(0, 45)}..."`);
+                    return text.trim();
+                }
+            }
+            catch (err) {
+                this.logger.warn(`AI model ${modelName} error during article expansion: ${err.message}. Trying next candidate...`);
             }
         }
         return null;

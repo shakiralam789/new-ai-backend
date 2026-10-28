@@ -508,6 +508,18 @@ let IngestionService = IngestionService_1 = class IngestionService {
                     const entities = this.extractEntities(`${title} ${cleanText}`);
                     const imageUrl = await this.fetchRealCoverImage(link, item, rawContent, source.domain);
                     const isBangla = source.language === 'bn' || /[\u0980-\u09FF]/.test(title);
+                    let fullContent = cleanText;
+                    if ((fullContent.length < 350 || fullContent.endsWith('...')) && this.aiService.isAvailable()) {
+                        try {
+                            const expanded = await this.aiService.expandFullArticle(title, summary, source.name, isBangla ? 'bn' : (source.language || 'en'));
+                            if (expanded && expanded.length > fullContent.length) {
+                                fullContent = expanded;
+                            }
+                        }
+                        catch (err) {
+                            this.logger.warn(`AI content hydration during ingestion failed: ${err.message}`);
+                        }
+                    }
                     await this.prisma.article.create({
                         data: {
                             sourceId: source.id,
@@ -517,7 +529,7 @@ let IngestionService = IngestionService_1 = class IngestionService {
                             titleBn: isBangla ? title : null,
                             summary,
                             summaryBn: isBangla ? summary : null,
-                            content: cleanText.slice(0, 4000),
+                            content: fullContent.slice(0, 10000),
                             imageUrl,
                             language: isBangla ? 'bn' : (source.language || 'en'),
                             status: 'PUBLISHED',

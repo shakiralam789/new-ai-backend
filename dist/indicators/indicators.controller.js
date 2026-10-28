@@ -10,7 +10,7 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Get, Patch, Param, Body } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { IndicatorsService } from './indicators.service.js';
 import { Public, Roles } from '../common/decorators/index.js';
@@ -22,6 +22,12 @@ let IndicatorsController = class IndicatorsController {
     async getIndicators() {
         const data = await this.indicatorsService.getLatestIndicators();
         return { data };
+    }
+    async syncIndicators() {
+        return this.indicatorsService.syncAllTrustedIndicators(true);
+    }
+    async adminSyncIndicators() {
+        return this.indicatorsService.syncAllTrustedIndicators(true);
     }
     async updateIndicator(slug, body) {
         return this.indicatorsService.updateIndicator(slug, body);
@@ -36,10 +42,27 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], IndicatorsController.prototype, "getIndicators", null);
 __decorate([
+    Public(),
+    Post('indicators/sync'),
+    ApiOperation({ summary: 'Trigger dynamic synchronization from trusted sources (BB, DSE, BBS)' }),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Promise)
+], IndicatorsController.prototype, "syncIndicators", null);
+__decorate([
+    Post('admin/indicators/sync'),
+    ApiBearerAuth(),
+    Roles('ADMIN'),
+    ApiOperation({ summary: 'Admin trigger to immediately refresh indicators from official sources' }),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Promise)
+], IndicatorsController.prototype, "adminSyncIndicators", null);
+__decorate([
     Patch('admin/indicators/:slug'),
     ApiBearerAuth(),
     Roles('ADMIN'),
-    ApiOperation({ summary: 'Update economic indicator value and source bulletin' }),
+    ApiOperation({ summary: 'Update economic indicator value (manual emergency override)' }),
     __param(0, Param('slug')),
     __param(1, Body()),
     __metadata("design:type", Function),

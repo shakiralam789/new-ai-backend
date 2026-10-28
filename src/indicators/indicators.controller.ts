@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Param, Body } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { IndicatorsService, IndicatorDto } from './indicators.service.js';
 import { Public, Roles } from '../common/decorators/index.js';
@@ -16,10 +16,33 @@ export class IndicatorsController {
     return { data };
   }
 
+  @Public()
+  @Post('indicators/sync')
+  @ApiOperation({ summary: 'Trigger dynamic synchronization from trusted sources (BB, DSE, BBS)' })
+  async syncIndicators(): Promise<{
+    synced: number;
+    timestamp: string;
+    indicators: IndicatorDto[];
+  }> {
+    return this.indicatorsService.syncAllTrustedIndicators(true);
+  }
+
+  @Post('admin/indicators/sync')
+  @ApiBearerAuth()
+  @Roles('ADMIN')
+  @ApiOperation({ summary: 'Admin trigger to immediately refresh indicators from official sources' })
+  async adminSyncIndicators(): Promise<{
+    synced: number;
+    timestamp: string;
+    indicators: IndicatorDto[];
+  }> {
+    return this.indicatorsService.syncAllTrustedIndicators(true);
+  }
+
   @Patch('admin/indicators/:slug')
   @ApiBearerAuth()
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Update economic indicator value and source bulletin' })
+  @ApiOperation({ summary: 'Update economic indicator value (manual emergency override)' })
   async updateIndicator(
     @Param('slug') slug: string,
     @Body()

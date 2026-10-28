@@ -1,7 +1,10 @@
 import { PrismaService } from '../prisma/prisma.service.js';
+import { AiService } from '../ai/ai.service.js';
 export declare class ArticlesService {
     private readonly prisma;
-    constructor(prisma: PrismaService);
+    private readonly aiService;
+    private readonly logger;
+    constructor(prisma: PrismaService, aiService: AiService);
     findAll(params: {
         page?: number;
         limit?: number;
@@ -217,6 +220,18 @@ export declare class ArticlesService {
         duplicateOfId: string | null;
         processingError: string | null;
     }>;
+    enrichArticleContent(article: {
+        id: string;
+        title: string;
+        summary?: string | null;
+        content?: string | null;
+        canonicalUrl?: string | null;
+        source?: {
+            name: string;
+        } | null;
+        language?: string | null;
+    }): Promise<string | null>;
+    private scrapeWebArticle;
     saveArticle(userId: string, articleId: string): Promise<{
         id: string;
         createdAt: Date;

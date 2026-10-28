@@ -5,6 +5,16 @@ export declare class IndicatorsController {
     getIndicators(): Promise<{
         data: IndicatorDto[];
     }>;
+    syncIndicators(): Promise<{
+        synced: number;
+        timestamp: string;
+        indicators: IndicatorDto[];
+    }>;
+    adminSyncIndicators(): Promise<{
+        synced: number;
+        timestamp: string;
+        indicators: IndicatorDto[];
+    }>;
     updateIndicator(slug: string, body: {
         value?: number;
         previousValue?: number;

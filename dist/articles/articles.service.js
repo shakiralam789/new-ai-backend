@@ -7,12 +7,17 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
-import { Injectable, NotFoundException } from '@nestjs/common';
+var ArticlesService_1;
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-let ArticlesService = class ArticlesService {
+import { AiService } from '../ai/ai.service.js';
+let ArticlesService = ArticlesService_1 = class ArticlesService {
     prisma;
-    constructor(prisma) {
+    aiService;
+    logger = new Logger(ArticlesService_1.name);
+    constructor(prisma, aiService) {
         this.prisma = prisma;
+        this.aiService = aiService;
     }
     async findAll(params) {
         const page = params.page || 1;
@@ -153,7 +158,79 @@ let ArticlesService = class ArticlesService {
         });
         if (!article)
             throw new NotFoundException('Article not found');
+        const isTruncated = !article.content ||
+            article.content.trim().length < 350 ||
+            article.content.trim().endsWith('...');
+        if (isTruncated) {
+            const enriched = await this.enrichArticleContent(article);
+            if (enriched && enriched.length > (article.content?.length || 0)) {
+                article.content = enriched;
+                this.prisma.article
+                    .update({
+                    where: { id: article.id },
+                    data: { content: enriched },
+                })
+                    .catch((err) => this.logger.warn(`Failed to persist hydrated article content: ${err.message}`));
+            }
+        }
         return article;
+    }
+    async enrichArticleContent(article) {
+        const sourceName = article.source?.name || 'News Wire';
+        if (article.canonicalUrl) {
+            const scraped = await this.scrapeWebArticle(article.canonicalUrl);
+            if (scraped && scraped.length >= 350) {
+                this.logger.log(`📄 Scraped ${scraped.length} chars of full article from ${article.canonicalUrl}`);
+                return scraped;
+            }
+        }
+        if (this.aiService.isAvailable()) {
+            try {
+                const expanded = await this.aiService.expandFullArticle(article.title, article.summary || article.content || article.title, sourceName, article.language || 'en');
+                if (expanded && expanded.length >= 300) {
+                    return expanded;
+                }
+            }
+            catch (err) {
+                this.logger.warn(`AI article content expansion failed: ${err.message}`);
+            }
+        }
+        return null;
+    }
+    async scrapeWebArticle(url) {
+        try {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 5000);
+            const res = await fetch(url, {
+                signal: controller.signal,
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                    'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
+                },
+            });
+            clearTimeout(timeout);
+            if (!res.ok)
+                return null;
+            const html = await res.text();
+            if (html.includes('Cloudflare') || html.includes('Attention Required'))
+                return null;
+            const pMatches = html.match(/<p[^>]*>([\s\S]*?)<\/p>/gi);
+            if (pMatches && pMatches.length > 2) {
+                const cleanParagraphs = pMatches
+                    .map((p) => p.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim())
+                    .filter((text) => text.length > 60 &&
+                    !text.toLowerCase().includes('cookie') &&
+                    !text.toLowerCase().includes('rights reserved') &&
+                    !text.toLowerCase().includes('privacy policy'));
+                if (cleanParagraphs.length >= 2) {
+                    return cleanParagraphs.join('\n\n');
+                }
+            }
+        }
+        catch {
+        }
+        return null;
     }
     async saveArticle(userId, articleId) {
         await this.findById(articleId);
@@ -211,9 +288,10 @@ let ArticlesService = class ArticlesService {
         });
     }
 };
-ArticlesService = __decorate([
+ArticlesService = ArticlesService_1 = __decorate([
     Injectable(),
-    __metadata("design:paramtypes", [PrismaService])
+    __metadata("design:paramtypes", [PrismaService,
+        AiService])
 ], ArticlesService);
 export { ArticlesService };
 //# sourceMappingURL=articles.service.js.map

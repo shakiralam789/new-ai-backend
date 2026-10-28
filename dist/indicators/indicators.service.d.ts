@@ -1,3 +1,4 @@
+import { OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 export interface IndicatorDto {
     slug: string;
@@ -16,13 +17,29 @@ export interface IndicatorDto {
     trend: 'good' | 'warning' | 'neutral';
     referencePeriod: string;
     note: string;
+    isAutomated?: boolean;
+    lastSyncedAt?: string;
 }
-export declare class IndicatorsService {
+export declare class IndicatorsService implements OnModuleInit {
     private readonly prisma;
     private readonly logger;
-    private lastForexSync;
+    private lastSyncTime;
+    private isSyncing;
     constructor(prisma: PrismaService);
-    private syncLiveForex;
+    onModuleInit(): Promise<void>;
+    ensureBaseIndicators(): Promise<void>;
+    private recordObservation;
+    private syncUsdRate;
+    private syncDsexIndex;
+    private syncBbReserves;
+    private syncBbRemittances;
+    private syncBbCallMoney;
+    private syncCpiInflation;
+    syncAllTrustedIndicators(force?: boolean): Promise<{
+        synced: number;
+        timestamp: string;
+        indicators: IndicatorDto[];
+    }>;
     getLatestIndicators(): Promise<IndicatorDto[]>;
     updateIndicator(slug: string, data: {
         value?: number;

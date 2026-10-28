@@ -589,6 +589,23 @@ export class IngestionService implements OnModuleInit {
 
           const isBangla = source.language === 'bn' || /[\u0980-\u09FF]/.test(title);
 
+          let fullContent = cleanText;
+          if ((fullContent.length < 350 || fullContent.endsWith('...')) && this.aiService.isAvailable()) {
+            try {
+              const expanded = await this.aiService.expandFullArticle(
+                title,
+                summary,
+                source.name,
+                isBangla ? 'bn' : (source.language || 'en'),
+              );
+              if (expanded && expanded.length > fullContent.length) {
+                fullContent = expanded;
+              }
+            } catch (err: any) {
+              this.logger.warn(`AI content hydration during ingestion failed: ${err.message}`);
+            }
+          }
+
           // Insert real live article
           await this.prisma.article.create({
             data: {
@@ -599,7 +616,7 @@ export class IngestionService implements OnModuleInit {
               titleBn: isBangla ? title : null,
               summary,
               summaryBn: isBangla ? summary : null,
-              content: cleanText.slice(0, 4000),
+              content: fullContent.slice(0, 10000),
               imageUrl,
               language: isBangla ? 'bn' : (source.language || 'en'),
               status: 'PUBLISHED',
