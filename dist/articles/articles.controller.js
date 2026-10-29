@@ -19,7 +19,7 @@ let ArticlesController = class ArticlesController {
     constructor(articlesService) {
         this.articlesService = articlesService;
     }
-    async findAll(page, limit, status, topic, sourceId, search) {
+    async findAll(page, limit, status, topic, sourceId, search, lang) {
         return this.articlesService.findAll({
             page: page ? parseInt(page, 10) : 1,
             limit: limit ? parseInt(limit, 10) : 20,
@@ -27,16 +27,18 @@ let ArticlesController = class ArticlesController {
             topic,
             sourceId,
             search,
+            lang,
         });
     }
-    async getFeed(userId, page, limit) {
+    async getFeed(userId, page, limit, lang) {
         return this.articlesService.getPersonalizedFeed(userId, {
             page: page ? parseInt(page, 10) : 1,
             limit: limit ? parseInt(limit, 10) : 30,
+            lang,
         });
     }
-    async getSaved(userId, page, limit) {
-        return this.articlesService.getSavedArticles(userId, page ? parseInt(page, 10) : 1, limit ? parseInt(limit, 10) : 50);
+    async getSaved(userId, page, limit, lang) {
+        return this.articlesService.getSavedArticles(userId, page ? parseInt(page, 10) : 1, limit ? parseInt(limit, 10) : 50, lang);
     }
     async findOne(id) {
         return this.articlesService.findById(id);
@@ -67,8 +69,9 @@ __decorate([
     __param(3, Query('topic')),
     __param(4, Query('sourceId')),
     __param(5, Query('search')),
+    __param(6, Query('lang')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String, String, String, String]),
+    __metadata("design:paramtypes", [String, String, String, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "findAll", null);
 __decorate([
@@ -78,8 +81,9 @@ __decorate([
     __param(0, CurrentUser('id')),
     __param(1, Query('page')),
     __param(2, Query('limit')),
+    __param(3, Query('lang')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String]),
+    __metadata("design:paramtypes", [String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "getFeed", null);
 __decorate([
@@ -89,8 +93,9 @@ __decorate([
     __param(0, CurrentUser('id')),
     __param(1, Query('page')),
     __param(2, Query('limit')),
+    __param(3, Query('lang')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String]),
+    __metadata("design:paramtypes", [String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "getSaved", null);
 __decorate([

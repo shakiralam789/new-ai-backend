@@ -21,6 +21,7 @@ export class ArticlesController {
     @Query('topic') topic?: string,
     @Query('sourceId') sourceId?: string,
     @Query('search') search?: string,
+    @Query('lang') lang?: string,
   ) {
     return this.articlesService.findAll({
       page: page ? parseInt(page, 10) : 1,
@@ -29,6 +30,7 @@ export class ArticlesController {
       topic,
       sourceId,
       search,
+      lang,
     });
   }
 
@@ -39,10 +41,12 @@ export class ArticlesController {
     @CurrentUser('id') userId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('lang') lang?: string,
   ) {
     return this.articlesService.getPersonalizedFeed(userId, {
       page: page ? parseInt(page, 10) : 1,
       limit: limit ? parseInt(limit, 10) : 30,
+      lang,
     });
   }
 
@@ -53,11 +57,13 @@ export class ArticlesController {
     @CurrentUser('id') userId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('lang') lang?: string,
   ) {
     return this.articlesService.getSavedArticles(
       userId,
       page ? parseInt(page, 10) : 1,
       limit ? parseInt(limit, 10) : 50,
+      lang,
     );
   }
 

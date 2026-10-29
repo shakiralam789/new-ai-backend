@@ -612,6 +612,8 @@ export class IngestionService implements OnModuleInit {
 
           let titleBn = isBangla ? title : null;
           let summaryBn = isBangla ? summary : null;
+          let titleEn = !isBangla ? title : null;
+          let summaryEn = !isBangla ? summary : null;
 
           if (!isBangla && this.aiService.isAvailable()) {
             try {
@@ -624,7 +626,20 @@ export class IngestionService implements OnModuleInit {
                 summaryBn = trans.summaryBn || summary;
               }
             } catch (err: any) {
-              this.logger.warn(`AI translation during ingestion failed: ${err.message}`);
+              this.logger.warn(`AI translation to Bangla during ingestion failed: ${err.message}`);
+            }
+          } else if (isBangla && this.aiService.isAvailable()) {
+            try {
+              const transEn = await this.aiService.translateArticleToEnglish({
+                title,
+                summary,
+              });
+              if (transEn?.titleEn) {
+                titleEn = transEn.titleEn;
+                summaryEn = transEn.summaryEn || summary;
+              }
+            } catch (err: any) {
+              this.logger.warn(`AI translation to English during ingestion failed: ${err.message}`);
             }
           }
 
@@ -636,8 +651,10 @@ export class IngestionService implements OnModuleInit {
               originalUrl: link,
               title,
               titleBn,
+              titleEn,
               summary,
               summaryBn,
+              summaryEn,
               content: fullContent.slice(0, 10000),
               imageUrl,
               language: isBangla ? 'bn' : (source.language || 'en'),

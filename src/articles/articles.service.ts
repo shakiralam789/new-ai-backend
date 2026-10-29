@@ -18,6 +18,7 @@ export class ArticlesService {
     topic?: string;
     sourceId?: string;
     search?: string;
+    lang?: string;
   }) {
     const page = params.page || 1;
     const limit = Math.min(params.limit || 20, 100);
@@ -58,8 +59,10 @@ export class ArticlesService {
       this.prisma.article.count({ where }),
     ]);
 
+    const translatedArticles = await this.ensureTranslations(articles, params.lang);
+
     return {
-      data: articles,
+      data: translatedArticles,
       meta: {
         total,
         page,
@@ -71,7 +74,7 @@ export class ArticlesService {
 
   async getPersonalizedFeed(
     userId: string,
-    params: { page?: number; limit?: number },
+    params: { page?: number; limit?: number; lang?: string },
   ) {
     const page = params.page || 1;
     const limit = Math.min(params.limit || 30, 100);
@@ -150,8 +153,10 @@ export class ArticlesService {
       };
     });
 
+    const translatedEnriched = await this.ensureTranslations(enriched, params.lang);
+
     return {
-      data: enriched,
+      data: translatedEnriched,
       meta: {
         total,
         page,
@@ -201,7 +206,7 @@ export class ArticlesService {
   }
 
   /**
-   * Translates an article (title, summary, full content, and 6-question dossier) into Bengali.
+    * Translates an article (title, summary, full content, and 6-question dossier) into Bengali or English.
    */
   async translateArticle(id: string, targetLang = 'bn') {
     const article = await this.findById(id);
@@ -291,12 +296,111 @@ export class ArticlesService {
 
         return translation;
       }
+    } else if (targetLang === 'en') {
+      const isBengaliTitle = /[\u0980-\u09FF]/.test(article.title);
+      const isBengaliSummary = /[\u0980-\u09FF]/.test(article.summary || '');
+      const isBengaliContent = /[\u0980-\u09FF]/.test(article.content || '');
+      const firstAnalysis = article.analyses?.[0];
+
+      // If already cached in English in DB
+      if (article.titleEn && article.contentEn && (!isBengaliTitle || article.titleEn)) {
+        return {
+          titleEn: article.titleEn,
+          summaryEn: article.summaryEn || article.summary,
+          contentEn: article.contentEn || article.content,
+          title: article.titleEn,
+          summary: article.summaryEn || article.summary,
+          content: article.contentEn || article.content,
+          dossierEn: firstAnalysis
+            ? {
+                whatHappened: firstAnalysis.whatChanged,
+                whyItHappened: firstAnalysis.whyItMatters,
+                bdImplications: firstAnalysis.bdImplications,
+                careerBusinessImpact:
+                  firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                indicatorsToWatch: firstAnalysis.whatToMonitor,
+              }
+            : undefined,
+        };
+      }
+
+      // If the original article is already in English and has no Bengali text
+      if (!isBengaliTitle && !isBengaliSummary && (!isBengaliContent || (article.content && article.content.length > 300))) {
+        return {
+          titleEn: article.title,
+          summaryEn: article.summary,
+          contentEn: article.content,
+          title: article.title,
+          summary: article.summary,
+          content: article.content,
+          dossierEn: firstAnalysis
+            ? {
+                whatHappened: firstAnalysis.whatChanged,
+                whyItHappened: firstAnalysis.whyItMatters,
+                bdImplications: firstAnalysis.bdImplications,
+                careerBusinessImpact:
+                  firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                indicatorsToWatch: firstAnalysis.whatToMonitor,
+              }
+            : undefined,
+        };
+      }
+
+      const dossierInput = firstAnalysis
+        ? {
+            whatHappened: firstAnalysis.whatChanged,
+            whyItHappened: firstAnalysis.whyItMatters,
+            bdImplications: firstAnalysis.bdImplications,
+            careerBusinessImpact:
+              firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+            whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+            indicatorsToWatch: firstAnalysis.whatToMonitor,
+          }
+        : null;
+
+      const translation = await this.aiService.translateArticleToEnglish({
+        title: article.title,
+        summary: article.summary,
+        content: article.content,
+        dossier: dossierInput,
+      });
+
+      if (translation) {
+        // Cache translated titleEn, summaryEn, and contentEn in DB
+        const updateData: Record<string, any> = {
+          titleEn: translation.titleEn,
+          summaryEn: translation.summaryEn,
+          contentEn: translation.contentEn,
+        };
+
+        this.prisma.article
+          .update({
+            where: { id },
+            data: updateData,
+          })
+          .catch((err) => this.logger.warn(`Failed to cache translated titleEn/contentEn: ${err.message}`));
+
+        return {
+          ...translation,
+          title: translation.titleEn,
+          summary: translation.summaryEn,
+          content: translation.contentEn,
+        };
+      }
     }
 
     return {
       titleBn: article.titleBn || article.title,
       summaryBn: article.summaryBn || article.summary,
       contentBn: article.content,
+      titleEn: article.titleEn || article.title,
+      summaryEn: article.summaryEn || article.summary,
+      contentEn: article.contentEn || article.content,
+      title: article.titleEn || article.title,
+      summary: article.summaryEn || article.summary,
+      content: article.contentEn || article.content,
     };
   }
 
@@ -457,7 +561,7 @@ export class ArticlesService {
     return { message: 'Article unsaved' };
   }
 
-  async getSavedArticles(userId: string, page = 1, limit = 20) {
+  async getSavedArticles(userId: string, page = 1, limit = 20, lang?: string) {
     const skip = (page - 1) * limit;
 
     const [saved, total] = await Promise.all([
@@ -479,10 +583,97 @@ export class ArticlesService {
       this.prisma.savedArticle.count({ where: { userId } }),
     ]);
 
+    const articles = saved.map((s) => s.article);
+    const translated = await this.ensureTranslations(articles, lang);
+
     return {
-      data: saved.map((s) => s.article),
+      data: translated,
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     };
+  }
+
+  /**
+   * Ensures articles returned have translations for the requested language.
+   * If lang === 'en', translates missing titleEn for Bengali articles.
+   * If lang === 'bn', translates missing titleBn for English articles.
+   */
+  async ensureTranslations(articles: any[], targetLang?: string): Promise<any[]> {
+    if (!articles || articles.length === 0 || !targetLang) return articles;
+
+    const isEn = targetLang === 'en';
+    const isBn = targetLang === 'bn';
+
+    if (isEn) {
+      const needsEn = articles.filter(
+        (a) => !a.titleEn && /[\u0980-\u09FF]/.test(a.title),
+      );
+
+      if (needsEn.length > 0 && this.aiService.isAvailable()) {
+        try {
+          const translated = await this.aiService.batchTranslateHeadlinesToEnglish(
+            needsEn.slice(0, 15).map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
+          );
+
+          if (translated && translated.length > 0) {
+            const map = new Map(translated.map((t) => [t.id, t]));
+            Promise.all(
+              translated.map((t) =>
+                this.prisma.article.update({
+                  where: { id: t.id },
+                  data: { titleEn: t.titleEn, summaryEn: t.summaryEn },
+                }).catch(() => null),
+              ),
+            ).catch(() => null);
+
+            return articles.map((a) => {
+              const tr = map.get(a.id);
+              if (tr) {
+                return { ...a, titleEn: tr.titleEn, summaryEn: tr.summaryEn || a.summary };
+              }
+              return a;
+            });
+          }
+        } catch (err: any) {
+          this.logger.warn(`Batch English translation failed: ${err.message}`);
+        }
+      }
+    } else if (isBn) {
+      const needsBn = articles.filter(
+        (a) => (!a.titleBn || !/[\u0980-\u09FF]/.test(a.titleBn)) && !/[\u0980-\u09FF]/.test(a.title),
+      );
+
+      if (needsBn.length > 0 && this.aiService.isAvailable()) {
+        try {
+          const translated = await this.aiService.batchTranslateHeadlinesToBangla(
+            needsBn.slice(0, 15).map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
+          );
+
+          if (translated && translated.length > 0) {
+            const map = new Map(translated.map((t) => [t.id, t]));
+            Promise.all(
+              translated.map((t) =>
+                this.prisma.article.update({
+                  where: { id: t.id },
+                  data: { titleBn: t.titleBn, summaryBn: t.summaryBn },
+                }).catch(() => null),
+              ),
+            ).catch(() => null);
+
+            return articles.map((a) => {
+              const tr = map.get(a.id);
+              if (tr) {
+                return { ...a, titleBn: tr.titleBn, summaryBn: tr.summaryBn || a.summary };
+              }
+              return a;
+            });
+          }
+        } catch (err: any) {
+          this.logger.warn(`Batch Bangla translation failed: ${err.message}`);
+        }
+      }
+    }
+
+    return articles;
   }
 
   async addFeedback(userId: string, articleId: string, rawType: string) {

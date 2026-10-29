@@ -15,7 +15,13 @@ let AiService = AiService_1 = class AiService {
     config;
     logger = new Logger(AiService_1.name);
     genAI = null;
-    candidateModels = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+    candidateModels = [
+        'gemini-3.1-flash-lite',
+        'gemini-flash-latest',
+        'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
+    ];
     constructor(config) {
         this.config = config;
         this.initGemini();
@@ -221,6 +227,154 @@ CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than
             }
         }
         return null;
+    }
+    async translateArticleToEnglish(article) {
+        if (!this.genAI)
+            return null;
+        const prompt = `You are a professional senior bilingual news journalist and translator.
+Translate the following Bengali news dispatch and 6-question strategic briefing into fluent, natural, publication-grade English.
+
+Title: "${article.title}"
+Summary: "${article.summary || ''}"
+Content: "${article.content ? article.content.slice(0, 3500) : ''}"
+Dossier: ${JSON.stringify(article.dossier || {})}
+
+Instructions:
+1. Translate the title into engaging, journalistic English news headline style.
+2. Translate the summary into a crisp, clear English executive summary.
+3. Translate the full content into rich, comprehensive English paragraphs, preserving paragraph breaks strictly with double newlines (\\n\\n).
+CRITICAL FOR CONTENT: If the original content is brief or truncated, EXPAND it into a complete, professional, 4 to 5 paragraph journalistic news dispatch in fluent English based on the facts in the title, summary, and context. The report must contain full chronological details, key figures or statements, factual background, and strategic context. Do NOT leave it as a short 1-2 sentence scrap.
+4. Translate each field in the dossier into insightful English.
+5. Return STRICTLY valid JSON matching this schema:
+{
+  "titleEn": "...",
+  "summaryEn": "...",
+  "contentEn": "...",
+  "dossierEn": {
+    "whatHappened": "...",
+    "whyItHappened": "...",
+    "bdImplications": "...",
+    "careerBusinessImpact": "...",
+    "whatHappensNext": "...",
+    "indicatorsToWatch": ["...", "..."]
+  }
+}`;
+        for (const modelName of this.candidateModels) {
+            try {
+                const model = this.genAI.getGenerativeModel({
+                    model: modelName,
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        temperature: 0.25,
+                        maxOutputTokens: 3500,
+                    },
+                });
+                const result = await model.generateContent(prompt);
+                const text = result.response.text();
+                const parsed = JSON.parse(text);
+                if (parsed.titleEn) {
+                    this.logger.log(`✅ [AI Engine] Translated article to English: "${parsed.titleEn.slice(0, 40)}..."`);
+                    return {
+                        titleEn: parsed.titleEn,
+                        summaryEn: parsed.summaryEn || parsed.titleEn,
+                        contentEn: parsed.contentEn || parsed.summaryEn,
+                        dossierEn: parsed.dossierEn,
+                    };
+                }
+            }
+            catch (err) {
+                this.logger.warn(`AI model ${modelName} error during English translation: ${err.message}. Trying next...`);
+            }
+        }
+        return null;
+    }
+    async batchTranslateHeadlinesToEnglish(articles) {
+        if (!this.genAI || articles.length === 0)
+            return [];
+        const prompt = `You are a professional bilingual news translator.
+Translate the following Bengali news headlines and summaries into crisp, fluent, publication-grade English.
+
+Input Articles:
+${JSON.stringify(articles.map((a) => ({ id: a.id, title: a.title, summary: a.summary || '' })))}
+
+Instructions:
+1. Translate each item's title into a natural English news headline.
+2. Translate each item's summary into a clear English executive summary.
+3. Return STRICTLY a valid JSON array matching this schema:
+[
+  {
+    "id": "...",
+    "titleEn": "...",
+    "summaryEn": "..."
+  }
+]`;
+        for (const modelName of this.candidateModels) {
+            try {
+                const model = this.genAI.getGenerativeModel({
+                    model: modelName,
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        temperature: 0.2,
+                        maxOutputTokens: 6000,
+                    },
+                });
+                const result = await model.generateContent(prompt);
+                const text = result.response.text();
+                const parsed = JSON.parse(text);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    this.logger.log(`✅ [AI Engine] Batch translated ${parsed.length} headlines to English.`);
+                    return parsed;
+                }
+            }
+            catch (err) {
+                this.logger.warn(`AI model ${modelName} error during batch translation: ${err.message}. Trying next...`);
+            }
+        }
+        return [];
+    }
+    async batchTranslateHeadlinesToBangla(articles) {
+        if (!this.genAI || articles.length === 0)
+            return [];
+        const prompt = `You are a professional bilingual news translator.
+Translate the following English news headlines and summaries into crisp, fluent, publication-grade Bengali (বাংলা).
+
+Input Articles:
+${JSON.stringify(articles.map((a) => ({ id: a.id, title: a.title, summary: a.summary || '' })))}
+
+Instructions:
+1. Translate each item's title into natural Bengali news headline style.
+2. Translate each item's summary into a clear Bengali executive summary.
+3. Return STRICTLY a valid JSON array matching this schema:
+[
+  {
+    "id": "...",
+    "titleBn": "...",
+    "summaryBn": "..."
+  }
+]`;
+        for (const modelName of this.candidateModels) {
+            try {
+                const model = this.genAI.getGenerativeModel({
+                    model: modelName,
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        temperature: 0.2,
+                        maxOutputTokens: 6000,
+                    },
+                });
+                const result = await model.generateContent(prompt);
+                const text = result.response.text();
+                const parsed = JSON.parse(text);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                    this.logger.log(`✅ [AI Engine] Batch translated ${parsed.length} headlines to Bangla.`);
+                    return parsed;
+                }
+            }
+            catch (err) {
+                this.logger.warn(`AI model ${modelName} error during batch Bangla translation: ${err.message}. Trying next...`);
+            }
+        }
+        return [];
     }
 };
 AiService = AiService_1 = __decorate([

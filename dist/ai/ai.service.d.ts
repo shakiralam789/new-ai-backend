@@ -46,4 +46,47 @@ export declare class AiService {
             indicatorsToWatch?: string[];
         };
     } | null>;
+    translateArticleToEnglish(article: {
+        title: string;
+        summary?: string | null;
+        content?: string | null;
+        dossier?: {
+            whatHappened?: string | null;
+            whyItHappened?: string | null;
+            bdImplications?: string | null;
+            careerBusinessImpact?: string | null;
+            whatHappensNext?: string | null;
+            indicatorsToWatch?: string[] | null;
+        } | null;
+    }): Promise<{
+        titleEn: string;
+        summaryEn: string;
+        contentEn: string;
+        dossierEn?: {
+            whatHappened?: string;
+            whyItHappened?: string;
+            bdImplications?: string;
+            careerBusinessImpact?: string;
+            whatHappensNext?: string;
+            indicatorsToWatch?: string[];
+        };
+    } | null>;
+    batchTranslateHeadlinesToEnglish(articles: {
+        id: string;
+        title: string;
+        summary?: string | null;
+    }[]): Promise<{
+        id: string;
+        titleEn: string;
+        summaryEn?: string;
+    }[]>;
+    batchTranslateHeadlinesToBangla(articles: {
+        id: string;
+        title: string;
+        summary?: string | null;
+    }[]): Promise<{
+        id: string;
+        titleBn: string;
+        summaryBn?: string;
+    }[]>;
 }

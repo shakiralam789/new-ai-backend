@@ -288,10 +288,13 @@ model Article {
   originalUrl     String        @map("original_url")
   title           String
   titleBn         String?       @map("title_bn")
+  titleEn         String?       @map("title_en")
   author          String?
   summary         String?
   summaryBn       String?       @map("summary_bn")
+  summaryEn       String?       @map("summary_en")
   content         String?       // Permitted extracted text
+  contentEn       String?       @map("content_en")
   imageUrl        String?       @map("image_url")
   language        String        @default("en")
   publishedAt     DateTime?     @map("published_at")

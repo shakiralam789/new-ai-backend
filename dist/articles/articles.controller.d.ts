@@ -2,63 +2,8 @@ import { ArticlesService } from './articles.service.js';
 export declare class ArticlesController {
     private readonly articlesService;
     constructor(articlesService: ArticlesService);
-    findAll(page?: string, limit?: string, status?: string, topic?: string, sourceId?: string, search?: string): Promise<{
-        data: ({
-            topics: {
-                topic: string;
-                confidence: number;
-            }[];
-            source: {
-                name: string;
-                id: string;
-                domain: string;
-                reliabilityRating: number;
-            };
-            analyses: {
-                id: string;
-                createdAt: Date;
-                articleId: string;
-                confidenceLevel: string | null;
-                modelVersion: string | null;
-                bdImplications: string | null;
-                whatChanged: string | null;
-                whyItMatters: string | null;
-                firstOrderEffects: string[];
-                secondOrderEffects: string[];
-                risks: string[];
-                opportunities: string[];
-                timeHorizon: string | null;
-                missingInfo: string[];
-                uncertainties: string[];
-                alternativeExplanations: string[];
-                whatToMonitor: string[];
-            }[];
-        } & {
-            id: string;
-            createdAt: Date;
-            updatedAt: Date;
-            summary: string | null;
-            modelVersion: string | null;
-            titleBn: string | null;
-            summaryBn: string | null;
-            title: string;
-            author: string | null;
-            content: string | null;
-            sourceId: string;
-            canonicalUrl: string;
-            originalUrl: string;
-            imageUrl: string | null;
-            language: string;
-            publishedAt: Date | null;
-            ingestedAt: Date;
-            status: import("@prisma/client").$Enums.ArticleStatus;
-            nationalScore: number;
-            freshnessScore: number;
-            qualityScore: number;
-            isDuplicate: boolean;
-            duplicateOfId: string | null;
-            processingError: string | null;
-        })[];
+    findAll(page?: string, limit?: string, status?: string, topic?: string, sourceId?: string, search?: string, lang?: string): Promise<{
+        data: any[];
         meta: {
             total: number;
             page: number;
@@ -66,65 +11,8 @@ export declare class ArticlesController {
             totalPages: number;
         };
     }>;
-    getFeed(userId: string, page?: string, limit?: string): Promise<{
-        data: {
-            isAiRecommended: boolean;
-            matchedInterests: string[];
-            recommendationReason: string;
-            topics: {
-                topic: string;
-                confidence: number;
-            }[];
-            source: {
-                name: string;
-                id: string;
-                domain: string;
-                reliabilityRating: number;
-            };
-            analyses: {
-                id: string;
-                createdAt: Date;
-                articleId: string;
-                confidenceLevel: string | null;
-                modelVersion: string | null;
-                bdImplications: string | null;
-                whatChanged: string | null;
-                whyItMatters: string | null;
-                firstOrderEffects: string[];
-                secondOrderEffects: string[];
-                risks: string[];
-                opportunities: string[];
-                timeHorizon: string | null;
-                missingInfo: string[];
-                uncertainties: string[];
-                alternativeExplanations: string[];
-                whatToMonitor: string[];
-            }[];
-            id: string;
-            createdAt: Date;
-            updatedAt: Date;
-            summary: string | null;
-            modelVersion: string | null;
-            titleBn: string | null;
-            summaryBn: string | null;
-            title: string;
-            author: string | null;
-            content: string | null;
-            sourceId: string;
-            canonicalUrl: string;
-            originalUrl: string;
-            imageUrl: string | null;
-            language: string;
-            publishedAt: Date | null;
-            ingestedAt: Date;
-            status: import("@prisma/client").$Enums.ArticleStatus;
-            nationalScore: number;
-            freshnessScore: number;
-            qualityScore: number;
-            isDuplicate: boolean;
-            duplicateOfId: string | null;
-            processingError: string | null;
-        }[];
+    getFeed(userId: string, page?: string, limit?: string, lang?: string): Promise<{
+        data: any[];
         meta: {
             total: number;
             page: number;
@@ -133,61 +21,8 @@ export declare class ArticlesController {
             userInterests: string[];
         };
     }>;
-    getSaved(userId: string, page?: string, limit?: string): Promise<{
-        data: ({
-            topics: {
-                topic: string;
-            }[];
-            source: {
-                name: string;
-                id: string;
-                domain: string;
-            };
-            analyses: {
-                id: string;
-                createdAt: Date;
-                articleId: string;
-                confidenceLevel: string | null;
-                modelVersion: string | null;
-                bdImplications: string | null;
-                whatChanged: string | null;
-                whyItMatters: string | null;
-                firstOrderEffects: string[];
-                secondOrderEffects: string[];
-                risks: string[];
-                opportunities: string[];
-                timeHorizon: string | null;
-                missingInfo: string[];
-                uncertainties: string[];
-                alternativeExplanations: string[];
-                whatToMonitor: string[];
-            }[];
-        } & {
-            id: string;
-            createdAt: Date;
-            updatedAt: Date;
-            summary: string | null;
-            modelVersion: string | null;
-            titleBn: string | null;
-            summaryBn: string | null;
-            title: string;
-            author: string | null;
-            content: string | null;
-            sourceId: string;
-            canonicalUrl: string;
-            originalUrl: string;
-            imageUrl: string | null;
-            language: string;
-            publishedAt: Date | null;
-            ingestedAt: Date;
-            status: import("@prisma/client").$Enums.ArticleStatus;
-            nationalScore: number;
-            freshnessScore: number;
-            qualityScore: number;
-            isDuplicate: boolean;
-            duplicateOfId: string | null;
-            processingError: string | null;
-        })[];
+    getSaved(userId: string, page?: string, limit?: string, lang?: string): Promise<{
+        data: any[];
         meta: {
             total: number;
             page: number;
@@ -251,6 +86,9 @@ export declare class ArticlesController {
         modelVersion: string | null;
         titleBn: string | null;
         summaryBn: string | null;
+        titleEn: string | null;
+        summaryEn: string | null;
+        contentEn: string | null;
         title: string;
         author: string | null;
         content: string | null;
@@ -293,11 +131,63 @@ export declare class ArticlesController {
             whatHappensNext: string;
             indicatorsToWatch: string[];
         } | undefined;
+        titleEn?: undefined;
+        summaryEn?: undefined;
+        contentEn?: undefined;
+        title?: undefined;
+        summary?: undefined;
+        content?: undefined;
+        dossierEn?: undefined;
+    } | {
+        titleEn: string;
+        summaryEn: string | null;
+        contentEn: string | null;
+        title: string;
+        summary: string | null;
+        content: string | null;
+        dossierEn: {
+            whatHappened: string | null;
+            whyItHappened: string | null;
+            bdImplications: string | null;
+            careerBusinessImpact: string;
+            whatHappensNext: string;
+            indicatorsToWatch: string[];
+        } | undefined;
+        titleBn?: undefined;
+        summaryBn?: undefined;
+        contentBn?: undefined;
+        dossierBn?: undefined;
+    } | {
+        title: string;
+        summary: string;
+        content: string;
+        titleEn: string;
+        summaryEn: string;
+        contentEn: string;
+        dossierEn?: {
+            whatHappened?: string;
+            whyItHappened?: string;
+            bdImplications?: string;
+            careerBusinessImpact?: string;
+            whatHappensNext?: string;
+            indicatorsToWatch?: string[];
+        };
+        titleBn?: undefined;
+        summaryBn?: undefined;
+        contentBn?: undefined;
+        dossierBn?: undefined;
     } | {
         titleBn: string;
         summaryBn: string | null;
         contentBn: string | null;
+        titleEn: string;
+        summaryEn: string | null;
+        contentEn: string | null;
+        title: string;
+        summary: string | null;
+        content: string | null;
         dossierBn?: undefined;
+        dossierEn?: undefined;
     }>;
     save(userId: string, articleId: string): Promise<{
         id: string;
