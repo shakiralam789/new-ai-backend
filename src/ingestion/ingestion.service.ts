@@ -610,6 +610,24 @@ export class IngestionService implements OnModuleInit {
             }
           }
 
+          let titleBn = isBangla ? title : null;
+          let summaryBn = isBangla ? summary : null;
+
+          if (!isBangla && this.aiService.isAvailable()) {
+            try {
+              const trans = await this.aiService.translateArticleToBangla({
+                title,
+                summary,
+              });
+              if (trans?.titleBn) {
+                titleBn = trans.titleBn;
+                summaryBn = trans.summaryBn || summary;
+              }
+            } catch (err: any) {
+              this.logger.warn(`AI translation during ingestion failed: ${err.message}`);
+            }
+          }
+
           // Insert real live article
           await this.prisma.article.create({
             data: {
@@ -617,9 +635,9 @@ export class IngestionService implements OnModuleInit {
               canonicalUrl: link,
               originalUrl: link,
               title,
-              titleBn: isBangla ? title : null,
+              titleBn,
               summary,
-              summaryBn: isBangla ? summary : null,
+              summaryBn,
               content: fullContent.slice(0, 10000),
               imageUrl,
               language: isBangla ? 'bn' : (source.language || 'en'),

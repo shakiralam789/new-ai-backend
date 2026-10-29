@@ -41,6 +41,9 @@ let ArticlesController = class ArticlesController {
     async findOne(id) {
         return this.articlesService.findById(id);
     }
+    async translateArticle(id, targetLang = 'bn') {
+        return this.articlesService.translateArticle(id, targetLang);
+    }
     async save(userId, articleId) {
         return this.articlesService.saveArticle(userId, articleId);
     }
@@ -99,6 +102,16 @@ __decorate([
     __metadata("design:paramtypes", [String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "findOne", null);
+__decorate([
+    Public(),
+    Post(':id/translate'),
+    ApiOperation({ summary: 'Translate article content and dossier to Bengali or target language' }),
+    __param(0, Param('id')),
+    __param(1, Body('targetLang')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "translateArticle", null);
 __decorate([
     Post(':id/save'),
     ApiBearerAuth(),

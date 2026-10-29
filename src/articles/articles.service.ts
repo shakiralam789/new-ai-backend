@@ -201,6 +201,106 @@ export class ArticlesService {
   }
 
   /**
+   * Translates an article (title, summary, full content, and 6-question dossier) into Bengali.
+   */
+  async translateArticle(id: string, targetLang = 'bn') {
+    const article = await this.findById(id);
+    if (!article) throw new NotFoundException('Article not found');
+
+    if (targetLang === 'bn') {
+      const isAlreadyBengali = /[\u0980-\u09FF]/.test(article.title);
+      const firstAnalysis = article.analyses?.[0];
+      const hasEnglishDossier =
+        firstAnalysis &&
+        ((firstAnalysis.whyItMatters && !/[\u0980-\u09FF]/.test(firstAnalysis.whyItMatters)) ||
+          (firstAnalysis.bdImplications && !/[\u0980-\u09FF]/.test(firstAnalysis.bdImplications)));
+      const isShortContent = !article.content || article.content.trim().length < 400 || !article.content.includes('\n');
+
+      if (isAlreadyBengali && !hasEnglishDossier && !isShortContent) {
+        return {
+          titleBn: article.titleBn || article.title,
+          summaryBn: article.summaryBn || article.summary,
+          contentBn: article.content,
+          dossierBn: firstAnalysis
+            ? {
+                whatHappened: firstAnalysis.whatChanged,
+                whyItHappened: firstAnalysis.whyItMatters,
+                bdImplications: firstAnalysis.bdImplications,
+                careerBusinessImpact:
+                  firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                indicatorsToWatch: firstAnalysis.whatToMonitor,
+              }
+            : undefined,
+        };
+      }
+
+      const dossierInput = firstAnalysis
+        ? {
+            whatHappened: firstAnalysis.whatChanged,
+            whyItHappened: firstAnalysis.whyItMatters,
+            bdImplications: firstAnalysis.bdImplications,
+            careerBusinessImpact:
+              firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+            whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+            indicatorsToWatch: firstAnalysis.whatToMonitor,
+          }
+        : null;
+
+      const translation = await this.aiService.translateArticleToBangla({
+        title: article.titleBn || article.title,
+        summary: article.summaryBn || article.summary,
+        content: article.content,
+        dossier: dossierInput,
+      });
+
+      if (translation) {
+        // Cache translated titleBn, summaryBn, and enriched content in DB
+        const updateData: Record<string, any> = {
+          titleBn: translation.titleBn,
+          summaryBn: translation.summaryBn,
+        };
+
+        if (translation.contentBn && translation.contentBn.length > (article.content?.length || 0)) {
+          updateData.content = translation.contentBn;
+        }
+
+        this.prisma.article
+          .update({
+            where: { id },
+            data: updateData,
+          })
+          .catch((err) => this.logger.warn(`Failed to cache translated titleBn/content: ${err.message}`));
+
+        if (firstAnalysis && translation.dossierBn) {
+          const d = translation.dossierBn;
+          this.prisma.articleAnalysis
+            .update({
+              where: { id: firstAnalysis.id },
+              data: {
+                whatChanged: d.whatHappened || firstAnalysis.whatChanged,
+                whyItMatters: d.whyItHappened || firstAnalysis.whyItMatters,
+                bdImplications: d.bdImplications || firstAnalysis.bdImplications,
+                firstOrderEffects: d.careerBusinessImpact ? [d.careerBusinessImpact] : firstAnalysis.firstOrderEffects,
+                secondOrderEffects: d.whatHappensNext ? [d.whatHappensNext] : firstAnalysis.secondOrderEffects,
+                whatToMonitor: d.indicatorsToWatch || firstAnalysis.whatToMonitor,
+              },
+            })
+            .catch((err) => this.logger.warn(`Failed to update analysis in Bangla: ${err.message}`));
+        }
+
+        return translation;
+      }
+    }
+
+    return {
+      titleBn: article.titleBn || article.title,
+      summaryBn: article.summaryBn || article.summary,
+      contentBn: article.content,
+    };
+  }
+
+  /**
    * Enriches an article with full multi-paragraph text using web extraction
    * and Gemini AI journalistic expansion.
    */

@@ -68,6 +68,16 @@ export class ArticlesController {
     return this.articlesService.findById(id);
   }
 
+  @Public()
+  @Post(':id/translate')
+  @ApiOperation({ summary: 'Translate article content and dossier to Bengali or target language' })
+  async translateArticle(
+    @Param('id') id: string,
+    @Body('targetLang') targetLang = 'bn',
+  ) {
+    return this.articlesService.translateArticle(id, targetLang);
+  }
+
   @Post(':id/save')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Save/bookmark an article' })

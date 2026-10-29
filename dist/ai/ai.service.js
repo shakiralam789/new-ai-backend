@@ -162,6 +162,66 @@ Requirements:
         }
         return null;
     }
+    async translateArticleToBangla(article) {
+        if (!this.genAI)
+            return null;
+        const prompt = `You are a professional senior bilingual news journalist and translator.
+Translate the following news dispatch and 6-question strategic briefing into fluent, natural, publication-grade Bengali (বাংলা).
+
+Title: "${article.title}"
+Summary: "${article.summary || ''}"
+Content: "${article.content ? article.content.slice(0, 3500) : ''}"
+Dossier: ${JSON.stringify(article.dossier || {})}
+
+Instructions:
+1. Translate the title into engaging, idiomatic Bengali news headline style.
+2. Translate the summary into a clear Bengali executive summary.
+3. Translate the full content into rich, comprehensive Bengali paragraphs, preserving paragraph breaks strictly with double newlines (\\n\\n).
+CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than 3 paragraphs, EXPAND it into a complete, professional, 4 to 5 paragraph journalistic news dispatch in fluent Bengali based on the facts in the title, summary, and context. The report must contain full chronological details, key figures or statements, factual background, and strategic context. Do NOT leave it as a short 1-2 sentence scrap.
+4. Translate each field in the dossier into insightful Bengali.
+5. Return STRICTLY valid JSON matching this schema:
+{
+  "titleBn": "...",
+  "summaryBn": "...",
+  "contentBn": "...",
+  "dossierBn": {
+    "whatHappened": "...",
+    "whyItHappened": "...",
+    "bdImplications": "...",
+    "careerBusinessImpact": "...",
+    "whatHappensNext": "...",
+    "indicatorsToWatch": ["...", "..."]
+  }
+}`;
+        for (const modelName of this.candidateModels) {
+            try {
+                const model = this.genAI.getGenerativeModel({
+                    model: modelName,
+                    generationConfig: {
+                        responseMimeType: 'application/json',
+                        temperature: 0.25,
+                        maxOutputTokens: 3500,
+                    },
+                });
+                const result = await model.generateContent(prompt);
+                const text = result.response.text();
+                const parsed = JSON.parse(text);
+                if (parsed.titleBn) {
+                    this.logger.log(`✅ [AI Engine] Translated article to Bangla: "${parsed.titleBn.slice(0, 40)}..."`);
+                    return {
+                        titleBn: parsed.titleBn,
+                        summaryBn: parsed.summaryBn || parsed.titleBn,
+                        contentBn: parsed.contentBn || parsed.summaryBn,
+                        dossierBn: parsed.dossierBn,
+                    };
+                }
+            }
+            catch (err) {
+                this.logger.warn(`AI model ${modelName} error during translation: ${err.message}. Trying next...`);
+            }
+        }
+        return null;
+    }
 };
 AiService = AiService_1 = __decorate([
     Injectable(),

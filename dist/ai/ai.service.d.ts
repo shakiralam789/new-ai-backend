@@ -21,4 +21,29 @@ export declare class AiService {
     isAvailable(): boolean;
     generateIntelligence(title: string, summary: string, sourceName: string): Promise<IntelligenceDossier | null>;
     expandFullArticle(title: string, summary: string, sourceName: string, language?: string): Promise<string | null>;
+    translateArticleToBangla(article: {
+        title: string;
+        summary?: string | null;
+        content?: string | null;
+        dossier?: {
+            whatHappened?: string | null;
+            whyItHappened?: string | null;
+            bdImplications?: string | null;
+            careerBusinessImpact?: string | null;
+            whatHappensNext?: string | null;
+            indicatorsToWatch?: string[] | null;
+        } | null;
+    }): Promise<{
+        titleBn: string;
+        summaryBn: string;
+        contentBn: string;
+        dossierBn?: {
+            whatHappened?: string;
+            whyItHappened?: string;
+            bdImplications?: string;
+            careerBusinessImpact?: string;
+            whatHappensNext?: string;
+            indicatorsToWatch?: string[];
+        };
+    } | null>;
 }

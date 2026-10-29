@@ -524,15 +524,32 @@ let IngestionService = IngestionService_1 = class IngestionService {
                             this.logger.warn(`AI content hydration during ingestion failed: ${err.message}`);
                         }
                     }
+                    let titleBn = isBangla ? title : null;
+                    let summaryBn = isBangla ? summary : null;
+                    if (!isBangla && this.aiService.isAvailable()) {
+                        try {
+                            const trans = await this.aiService.translateArticleToBangla({
+                                title,
+                                summary,
+                            });
+                            if (trans?.titleBn) {
+                                titleBn = trans.titleBn;
+                                summaryBn = trans.summaryBn || summary;
+                            }
+                        }
+                        catch (err) {
+                            this.logger.warn(`AI translation during ingestion failed: ${err.message}`);
+                        }
+                    }
                     await this.prisma.article.create({
                         data: {
                             sourceId: source.id,
                             canonicalUrl: link,
                             originalUrl: link,
                             title,
-                            titleBn: isBangla ? title : null,
+                            titleBn,
                             summary,
-                            summaryBn: isBangla ? summary : null,
+                            summaryBn,
                             content: fullContent.slice(0, 10000),
                             imageUrl,
                             language: isBangla ? 'bn' : (source.language || 'en'),

@@ -39,14 +39,14 @@ export declare class ArticlesController {
             updatedAt: Date;
             summary: string | null;
             modelVersion: string | null;
+            titleBn: string | null;
+            summaryBn: string | null;
             title: string;
             author: string | null;
             content: string | null;
             sourceId: string;
             canonicalUrl: string;
             originalUrl: string;
-            titleBn: string | null;
-            summaryBn: string | null;
             imageUrl: string | null;
             language: string;
             publishedAt: Date | null;
@@ -105,14 +105,14 @@ export declare class ArticlesController {
             updatedAt: Date;
             summary: string | null;
             modelVersion: string | null;
+            titleBn: string | null;
+            summaryBn: string | null;
             title: string;
             author: string | null;
             content: string | null;
             sourceId: string;
             canonicalUrl: string;
             originalUrl: string;
-            titleBn: string | null;
-            summaryBn: string | null;
             imageUrl: string | null;
             language: string;
             publishedAt: Date | null;
@@ -168,14 +168,14 @@ export declare class ArticlesController {
             updatedAt: Date;
             summary: string | null;
             modelVersion: string | null;
+            titleBn: string | null;
+            summaryBn: string | null;
             title: string;
             author: string | null;
             content: string | null;
             sourceId: string;
             canonicalUrl: string;
             originalUrl: string;
-            titleBn: string | null;
-            summaryBn: string | null;
             imageUrl: string | null;
             language: string;
             publishedAt: Date | null;
@@ -249,14 +249,14 @@ export declare class ArticlesController {
         updatedAt: Date;
         summary: string | null;
         modelVersion: string | null;
+        titleBn: string | null;
+        summaryBn: string | null;
         title: string;
         author: string | null;
         content: string | null;
         sourceId: string;
         canonicalUrl: string;
         originalUrl: string;
-        titleBn: string | null;
-        summaryBn: string | null;
         imageUrl: string | null;
         language: string;
         publishedAt: Date | null;
@@ -268,6 +268,36 @@ export declare class ArticlesController {
         isDuplicate: boolean;
         duplicateOfId: string | null;
         processingError: string | null;
+    }>;
+    translateArticle(id: string, targetLang?: string): Promise<{
+        titleBn: string;
+        summaryBn: string;
+        contentBn: string;
+        dossierBn?: {
+            whatHappened?: string;
+            whyItHappened?: string;
+            bdImplications?: string;
+            careerBusinessImpact?: string;
+            whatHappensNext?: string;
+            indicatorsToWatch?: string[];
+        };
+    } | {
+        titleBn: string;
+        summaryBn: string | null;
+        contentBn: string | null;
+        dossierBn: {
+            whatHappened: string | null;
+            whyItHappened: string | null;
+            bdImplications: string | null;
+            careerBusinessImpact: string;
+            whatHappensNext: string;
+            indicatorsToWatch: string[];
+        } | undefined;
+    } | {
+        titleBn: string;
+        summaryBn: string | null;
+        contentBn: string | null;
+        dossierBn?: undefined;
     }>;
     save(userId: string, articleId: string): Promise<{
         id: string;
