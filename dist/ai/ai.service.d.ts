@@ -89,4 +89,22 @@ export declare class AiService {
         titleBn: string;
         summaryBn?: string;
     }[]>;
+    generateStrategicQuestions(article: {
+        title: string;
+        summary?: string | null;
+        content?: string | null;
+        sourceName?: string | null;
+    }, targetLang?: string): Promise<Array<{
+        question: string;
+        answer: string;
+    }> | null>;
+    chatWithArticle(article: {
+        title: string;
+        summary?: string | null;
+        content?: string | null;
+        sourceName?: string | null;
+    }, userMessage: string, history?: Array<{
+        role: 'user' | 'assistant';
+        content: string;
+    }>, lang?: string): Promise<string>;
 }

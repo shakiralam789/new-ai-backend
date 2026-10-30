@@ -565,6 +565,76 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
             data: { userId, articleId, durationSecs },
         });
     }
+    async getStrategicQuestions(articleId, lang = 'en') {
+        const article = await this.findById(articleId);
+        if (!article)
+            throw new NotFoundException('Article not found');
+        const isBn = lang === 'bn';
+        const cachedQuestions = isBn ? article.strategicQuestionsBn : article.strategicQuestionsEn;
+        if (cachedQuestions && Array.isArray(cachedQuestions) && cachedQuestions.length >= 2) {
+            return { questions: cachedQuestions };
+        }
+        const titleToUse = isBn ? (article.titleBn || article.title) : (article.titleEn || article.title);
+        const summaryToUse = isBn ? (article.summaryBn || article.summary) : (article.summaryEn || article.summary);
+        const contentToUse = isBn ? article.content : (article.contentEn || article.content);
+        const questions = await this.aiService.generateStrategicQuestions({
+            title: titleToUse,
+            summary: summaryToUse,
+            content: contentToUse,
+            sourceName: article.source?.name,
+        }, lang);
+        if (questions && questions.length >= 2) {
+            const updateData = isBn
+                ? { strategicQuestionsBn: questions }
+                : { strategicQuestionsEn: questions };
+            this.prisma.article
+                .update({
+                where: { id: articleId },
+                data: updateData,
+            })
+                .catch((err) => this.logger.warn(`Failed to cache strategic questions: ${err.message}`));
+            return { questions };
+        }
+        const firstAnalysis = article.analyses?.[0];
+        const fallbackQuestions = isBn
+            ? [
+                {
+                    question: `এই ঘটনাটি কেন বাংলাদেশের বর্তমান প্রেক্ষাপটে অত্যন্ত তাৎপর্যপূর্ণ?`,
+                    answer: firstAnalysis?.bdImplications || article.summary || 'এটি সংশ্লিষ্ট খাতের নীতি নির্ধারণ ও বাজার স্থিতিশীলতায় ভূমিকা রাখবে।',
+                },
+                {
+                    question: `সামনের দিনগুলোতে এই পরিস্থিতির সম্ভাব্য প্রভাব ও কী লক্ষ্য রাখা উচিত?`,
+                    answer: firstAnalysis?.secondOrderEffects?.[0] || 'আসন্ন মাসগুলোতে সংশ্লিষ্ট কর্তৃপক্ষের আনুষ্ঠানিক নির্দেশনা এবং বাজার প্রতিক্রিয়ার ওপর নজর রাখা প্রয়োজন।',
+                },
+            ]
+            : [
+                {
+                    question: `What is the core significance of this development in the current context?`,
+                    answer: firstAnalysis?.bdImplications || article.summary || 'This directly affects policy stability and sector-specific operational certainty.',
+                },
+                {
+                    question: `What are the forward-looking ramifications and what should stakeholders monitor next?`,
+                    answer: firstAnalysis?.secondOrderEffects?.[0] || 'Stakeholders should monitor upcoming administrative notices and market response in the coming weeks.',
+                },
+            ];
+        return { questions: fallbackQuestions };
+    }
+    async chatWithArticle(articleId, message, history = [], lang = 'en') {
+        const article = await this.findById(articleId);
+        if (!article)
+            throw new NotFoundException('Article not found');
+        const isBn = lang === 'bn';
+        const titleToUse = isBn ? (article.titleBn || article.title) : (article.titleEn || article.title);
+        const summaryToUse = isBn ? (article.summaryBn || article.summary) : (article.summaryEn || article.summary);
+        const contentToUse = isBn ? article.content : (article.contentEn || article.content);
+        const reply = await this.aiService.chatWithArticle({
+            title: titleToUse,
+            summary: summaryToUse,
+            content: contentToUse,
+            sourceName: article.source?.name,
+        }, message, history, lang);
+        return { reply };
+    }
 };
 ArticlesService = ArticlesService_1 = __decorate([
     Injectable(),

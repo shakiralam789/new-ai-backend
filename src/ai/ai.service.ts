@@ -486,5 +486,150 @@ Instructions:
     }
     return [];
   }
+
+  /**
+   * Generates 2 news-specific, highly contextual strategic questions and authoritative answers
+   * analyzed directly from the article's story content.
+   */
+  async generateStrategicQuestions(
+    article: {
+      title: string;
+      summary?: string | null;
+      content?: string | null;
+      sourceName?: string | null;
+    },
+    targetLang = 'en',
+  ): Promise<Array<{ question: string; answer: string }> | null> {
+    if (!this.genAI) return null;
+
+    const isBn = targetLang === 'bn';
+    const langInstruction = isBn
+      ? 'The 2 questions and answers MUST be written completely and fluently in high-quality Bengali (বাংলা).'
+      : 'The 2 questions and answers MUST be written completely and fluently in crisp, high-level publication English.';
+
+    const prompt = `You are a senior strategic intelligence analyst specialized in Bangladesh economic, national, and political affairs.
+Analyze this specific news report:
+Headline: "${article.title}"
+Source: "${article.sourceName || 'News Media'}"
+Article Content / Story: "${(article.content || article.summary || article.title).slice(0, 3500)}"
+
+Objective:
+Formulate exactly 2 sharp, highly contextual strategic analytical questions that are DIRECTLY and SPECIFICALLY RELATED to this news report.
+DO NOT use generic template questions like "What happened?", "Why it happened?", or "Why does this matter?". The questions must explicitly mention the specific key individuals, institutions, policies, matches, or events described in this article.
+For each question, provide an authoritative, concise, 2-to-3 sentence analytical answer based on the facts and strategic implications.
+
+Requirements:
+- Question 1: Inquire into the core breakthrough, underlying strategic motivation, or immediate controversy of this event.
+- Question 2: Inquire into the broader forward-looking impact, future tournament/policy/economic scenario, or what stakeholders should expect next.
+- ${langInstruction}
+
+Strictly output a valid JSON object matching this schema:
+{
+  "questions": [
+    {
+      "question": "Specific question 1 relating directly to the news...",
+      "answer": "Concise, high-signal 2-3 sentence analytical answer..."
+    },
+    {
+      "question": "Specific forward-looking question 2 relating directly to the news...",
+      "answer": "Concise, predictive 2-3 sentence analytical answer..."
+    }
+  ]
+}`;
+
+    for (const modelName of this.candidateModels) {
+      try {
+        const model = this.genAI.getGenerativeModel({
+          model: modelName,
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0.25,
+            maxOutputTokens: 2048,
+          },
+        });
+
+        const result = await model.generateContent(prompt);
+        const text = result.response.text();
+        const parsed = JSON.parse(text);
+
+        if (parsed && Array.isArray(parsed.questions) && parsed.questions.length >= 2) {
+          this.logger.log(`✅ [AI Engine] Generated 2 news-specific strategic questions via ${modelName}`);
+          return parsed.questions.slice(0, 2);
+        }
+      } catch (err: any) {
+        this.logger.warn(`AI model ${modelName} error generating strategic questions: ${err.message}. Trying next...`);
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Conducts real-time grounded conversational chat with the user about this specific article.
+   */
+  async chatWithArticle(
+    article: {
+      title: string;
+      summary?: string | null;
+      content?: string | null;
+      sourceName?: string | null;
+    },
+    userMessage: string,
+    history: Array<{ role: 'user' | 'assistant'; content: string }> = [],
+    lang = 'en',
+  ): Promise<string> {
+    if (!this.genAI) {
+      return lang === 'bn'
+        ? 'বর্তমানে এআই পরিষেবাটি অনুপলব্ধ রয়েছে। অনুগ্রহ করে কিছুক্ষণ পর পুনরায় চেষ্টা করুন।'
+        : 'AI service is currently unavailable. Please try again shortly.';
+    }
+
+    const isBn = lang === 'bn';
+    const targetLang = isBn ? 'Bengali (বাংলা)' : 'English';
+
+    const prompt = `You are "Radar AI" (রাডার এআই), an elite strategic intelligence analyst and conversational assistant for the Bangladesh Intelligence Radar platform.
+The user is reading this specific news dispatch and is asking you questions about it:
+Headline: "${article.title}"
+Source: "${article.sourceName || 'Verified Source'}"
+Full Report / Background:
+${(article.content || article.summary || article.title).slice(0, 4500)}
+
+Previous conversation history:
+${history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Radar AI'}: ${m.content}`).join('\n')}
+
+User's Latest Question:
+"${userMessage}"
+
+Guidelines:
+1. Answer the question directly, accurately, and insightfully based on the facts and context of the news report.
+2. If the user asks about future scenarios, economic effects, or career/business takeaways, provide grounded strategic intelligence.
+3. Keep the tone professional, objective, analytical, and engaging. Keep responses concise (1 to 3 well-crafted paragraphs or formatted bullet points).
+4. Strictly answer in ${targetLang}.
+5. Do NOT mention Google, Gemini, OpenAI, or other model names. Identify yourself solely as Radar AI if asked.`;
+
+    for (const modelName of this.candidateModels) {
+      try {
+        const model = this.genAI.getGenerativeModel({
+          model: modelName,
+          generationConfig: {
+            temperature: 0.35,
+            maxOutputTokens: 2048,
+          },
+        });
+
+        const result = await model.generateContent(prompt);
+        const text = result.response.text();
+        if (text && text.trim().length > 0) {
+          return text.trim();
+        }
+      } catch (err: any) {
+        this.logger.warn(`AI model ${modelName} error during chat: ${err.message}. Trying next...`);
+      }
+    }
+
+    return isBn
+      ? 'দুঃখিত, এআই এই মুহূর্তে উত্তর দিতে পারছে না। অনুগ্রহ করে আবার চেষ্টা করুন।'
+      : 'Sorry, unable to generate a response at this moment. Please try again.';
+  }
 }
 

@@ -60,9 +60,9 @@ export declare class ArticlesService {
             evidence: {
                 id: string;
                 evidence: string;
+                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
-                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
@@ -101,6 +101,8 @@ export declare class ArticlesService {
         sourceId: string;
         canonicalUrl: string;
         originalUrl: string;
+        strategicQuestionsBn: import("@prisma/client/runtime/client").JsonValue | null;
+        strategicQuestionsEn: import("@prisma/client/runtime/client").JsonValue | null;
         imageUrl: string | null;
         language: string;
         publishedAt: Date | null;
@@ -240,5 +242,14 @@ export declare class ArticlesService {
         userId: string;
         articleId: string;
         durationSecs: number | null;
+    }>;
+    getStrategicQuestions(articleId: string, lang?: string): Promise<{
+        questions: any[];
+    }>;
+    chatWithArticle(articleId: string, message: string, history?: Array<{
+        role: 'user' | 'assistant';
+        content: string;
+    }>, lang?: string): Promise<{
+        reply: string;
     }>;
 }

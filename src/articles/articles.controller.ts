@@ -127,4 +127,29 @@ export class ArticlesController {
   ) {
     return this.articlesService.recordReading(userId, articleId, body.durationSecs);
   }
+
+  @Public()
+  @Get(':id/strategic-questions')
+  @ApiOperation({ summary: 'Get AI analyzed 2 news-specific questions and answers' })
+  async getStrategicQuestions(
+    @Param('id') id: string,
+    @Query('lang') lang = 'en',
+  ) {
+    return this.articlesService.getStrategicQuestions(id, lang);
+  }
+
+  @Public()
+  @Post(':id/chat')
+  @ApiOperation({ summary: 'Chat with AI about the article' })
+  async chatWithArticle(
+    @Param('id') id: string,
+    @Body('message') message: string,
+    @Body('history') history: Array<{ role: 'user' | 'assistant'; content: string }> = [],
+    @Body('lang') lang = 'en',
+  ) {
+    if (!message || !message.trim()) {
+      return { reply: '' };
+    }
+    return this.articlesService.chatWithArticle(id, message.trim(), history || [], lang);
+  }
 }

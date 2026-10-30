@@ -58,6 +58,15 @@ let ArticlesController = class ArticlesController {
     async recordRead(userId, articleId, body) {
         return this.articlesService.recordReading(userId, articleId, body.durationSecs);
     }
+    async getStrategicQuestions(id, lang = 'en') {
+        return this.articlesService.getStrategicQuestions(id, lang);
+    }
+    async chatWithArticle(id, message, history = [], lang = 'en') {
+        if (!message || !message.trim()) {
+            return { reply: '' };
+        }
+        return this.articlesService.chatWithArticle(id, message.trim(), history || [], lang);
+    }
 };
 __decorate([
     Public(),
@@ -161,6 +170,28 @@ __decorate([
     __metadata("design:paramtypes", [String, String, Object]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "recordRead", null);
+__decorate([
+    Public(),
+    Get(':id/strategic-questions'),
+    ApiOperation({ summary: 'Get AI analyzed 2 news-specific questions and answers' }),
+    __param(0, Param('id')),
+    __param(1, Query('lang')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "getStrategicQuestions", null);
+__decorate([
+    Public(),
+    Post(':id/chat'),
+    ApiOperation({ summary: 'Chat with AI about the article' }),
+    __param(0, Param('id')),
+    __param(1, Body('message')),
+    __param(2, Body('history')),
+    __param(3, Body('lang')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String, Array, Object]),
+    __metadata("design:returntype", Promise)
+], ArticlesController.prototype, "chatWithArticle", null);
 ArticlesController = __decorate([
     ApiTags('Articles'),
     Controller('api/v1/articles'),

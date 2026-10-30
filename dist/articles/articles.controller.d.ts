@@ -54,9 +54,9 @@ export declare class ArticlesController {
             evidence: {
                 id: string;
                 evidence: string;
+                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
-                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
@@ -95,6 +95,8 @@ export declare class ArticlesController {
         sourceId: string;
         canonicalUrl: string;
         originalUrl: string;
+        strategicQuestionsBn: import("@prisma/client/runtime/client").JsonValue | null;
+        strategicQuestionsEn: import("@prisma/client/runtime/client").JsonValue | null;
         imageUrl: string | null;
         language: string;
         publishedAt: Date | null;
@@ -215,5 +217,14 @@ export declare class ArticlesController {
         userId: string;
         articleId: string;
         durationSecs: number | null;
+    }>;
+    getStrategicQuestions(id: string, lang?: string): Promise<{
+        questions: any[];
+    }>;
+    chatWithArticle(id: string, message: string, history?: Array<{
+        role: 'user' | 'assistant';
+        content: string;
+    }>, lang?: string): Promise<{
+        reply: string;
     }>;
 }
