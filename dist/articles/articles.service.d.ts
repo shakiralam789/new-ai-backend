@@ -37,18 +37,18 @@ export declare class ArticlesService {
         };
     }>;
     findById(id: string): Promise<{
+        source: {
+            id: string;
+            name: string;
+            domain: string;
+            reliabilityRating: number;
+        };
         topics: {
             id: string;
             articleId: string;
             topic: string;
             confidence: number;
         }[];
-        source: {
-            name: string;
-            id: string;
-            domain: string;
-            reliabilityRating: number;
-        };
         entities: {
             id: string;
             articleId: string;
@@ -60,25 +60,25 @@ export declare class ArticlesService {
             evidence: {
                 id: string;
                 evidence: string;
-                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
+                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
             id: string;
+            modelVersion: string | null;
             createdAt: Date;
             articleId: string;
-            confidenceLevel: string | null;
-            modelVersion: string | null;
-            bdImplications: string | null;
             whatChanged: string | null;
             whyItMatters: string | null;
+            bdImplications: string | null;
             firstOrderEffects: string[];
             secondOrderEffects: string[];
             risks: string[];
             opportunities: string[];
             timeHorizon: string | null;
+            confidenceLevel: string | null;
             missingInfo: string[];
             uncertainties: string[];
             alternativeExplanations: string[];
@@ -86,21 +86,18 @@ export declare class ArticlesService {
         })[];
     } & {
         id: string;
-        createdAt: Date;
-        updatedAt: Date;
-        summary: string | null;
-        modelVersion: string | null;
-        titleBn: string | null;
-        summaryBn: string | null;
-        titleEn: string | null;
-        summaryEn: string | null;
-        contentEn: string | null;
-        title: string;
-        author: string | null;
-        content: string | null;
         sourceId: string;
         canonicalUrl: string;
         originalUrl: string;
+        title: string;
+        titleBn: string | null;
+        titleEn: string | null;
+        author: string | null;
+        summary: string | null;
+        summaryBn: string | null;
+        summaryEn: string | null;
+        content: string | null;
+        contentEn: string | null;
         strategicQuestionsBn: import("@prisma/client/runtime/client").JsonValue | null;
         strategicQuestionsEn: import("@prisma/client/runtime/client").JsonValue | null;
         imageUrl: string | null;
@@ -114,6 +111,9 @@ export declare class ArticlesService {
         isDuplicate: boolean;
         duplicateOfId: string | null;
         processingError: string | null;
+        modelVersion: string | null;
+        createdAt: Date;
+        updatedAt: Date;
     }>;
     translateArticle(id: string, targetLang?: string): Promise<{
         titleBn: string;
@@ -213,8 +213,8 @@ export declare class ArticlesService {
     saveArticle(userId: string, articleId: string): Promise<{
         id: string;
         createdAt: Date;
-        userId: string;
         articleId: string;
+        userId: string;
     }>;
     unsaveArticle(userId: string, articleId: string): Promise<{
         message: string;
@@ -232,19 +232,20 @@ export declare class ArticlesService {
     addFeedback(userId: string, articleId: string, rawType: string): Promise<{
         id: string;
         createdAt: Date;
-        userId: string;
         articleId: string;
+        userId: string;
         type: import("@prisma/client").$Enums.FeedbackType;
     }>;
     recordReading(userId: string, articleId: string, durationSecs?: number): Promise<{
         id: string;
         createdAt: Date;
-        userId: string;
         articleId: string;
+        userId: string;
         durationSecs: number | null;
     }>;
     getStrategicQuestions(articleId: string, lang?: string): Promise<{
-        questions: any[];
+        questions: any;
+        suggestedInquiries: any;
     }>;
     chatWithArticle(articleId: string, message: string, history?: Array<{
         role: 'user' | 'assistant';

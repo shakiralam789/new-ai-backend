@@ -94,10 +94,13 @@ export declare class AiService {
         summary?: string | null;
         content?: string | null;
         sourceName?: string | null;
-    }, targetLang?: string): Promise<Array<{
-        question: string;
-        answer: string;
-    }> | null>;
+    }, targetLang?: string): Promise<{
+        questions: Array<{
+            question: string;
+            answer: string;
+        }>;
+        suggestedInquiries: string[];
+    } | null>;
     chatWithArticle(article: {
         title: string;
         summary?: string | null;

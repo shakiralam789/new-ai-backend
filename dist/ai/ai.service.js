@@ -381,8 +381,8 @@ Instructions:
             return null;
         const isBn = targetLang === 'bn';
         const langInstruction = isBn
-            ? 'The 2 questions and answers MUST be written completely and fluently in high-quality Bengali (বাংলা).'
-            : 'The 2 questions and answers MUST be written completely and fluently in crisp, high-level publication English.';
+            ? 'The questions, answers, and suggested inquiries MUST all be written completely and fluently in high-quality Bengali (বাংলা).'
+            : 'The questions, answers, and suggested inquiries MUST all be written completely and fluently in crisp, high-level publication English.';
         const prompt = `You are a senior strategic intelligence analyst specialized in Bangladesh economic, national, and political affairs.
 Analyze this specific news report:
 Headline: "${article.title}"
@@ -390,13 +390,18 @@ Source: "${article.sourceName || 'News Media'}"
 Article Content / Story: "${(article.content || article.summary || article.title).slice(0, 3500)}"
 
 Objective:
-Formulate exactly 2 sharp, highly contextual strategic analytical questions that are DIRECTLY and SPECIFICALLY RELATED to this news report.
+1. Formulate exactly 2 sharp, highly contextual strategic analytical questions with answers that are DIRECTLY and SPECIFICALLY RELATED to this news report.
 DO NOT use generic template questions like "What happened?", "Why it happened?", or "Why does this matter?". The questions must explicitly mention the specific key individuals, institutions, policies, matches, or events described in this article.
 For each question, provide an authoritative, concise, 2-to-3 sentence analytical answer based on the facts and strategic implications.
+
+2. Formulate 4 dynamic, highly engaging "suggestedInquiries" (quick click-to-ask questions) that a reader would naturally want to ask Radar AI about this SPECIFIC story.
+Each suggested inquiry must be tightly grounded on the article's specific subjects (mentioning specific names, organizations, policies, amounts, or timelines from this article).
+DO NOT use generic questions like "What are the core takeaways?".
 
 Requirements:
 - Question 1: Inquire into the core breakthrough, underlying strategic motivation, or immediate controversy of this event.
 - Question 2: Inquire into the broader forward-looking impact, future tournament/policy/economic scenario, or what stakeholders should expect next.
+- suggestedInquiries: Exactly 4 context-rich, specific questions about this article.
 - ${langInstruction}
 
 Strictly output a valid JSON object matching this schema:
@@ -410,6 +415,12 @@ Strictly output a valid JSON object matching this schema:
       "question": "Specific forward-looking question 2 relating directly to the news...",
       "answer": "Concise, predictive 2-3 sentence analytical answer..."
     }
+  ],
+  "suggestedInquiries": [
+    "Specific dynamic inquiry 1 relating strictly to this report...",
+    "Specific dynamic inquiry 2 relating strictly to this report...",
+    "Specific dynamic inquiry 3 relating strictly to this report...",
+    "Specific dynamic inquiry 4 relating strictly to this report..."
   ]
 }`;
         for (const modelName of this.candidateModels) {
@@ -419,15 +430,21 @@ Strictly output a valid JSON object matching this schema:
                     generationConfig: {
                         responseMimeType: 'application/json',
                         temperature: 0.25,
-                        maxOutputTokens: 2048,
+                        maxOutputTokens: 2500,
                     },
                 });
                 const result = await model.generateContent(prompt);
                 const text = result.response.text();
                 const parsed = JSON.parse(text);
                 if (parsed && Array.isArray(parsed.questions) && parsed.questions.length >= 2) {
-                    this.logger.log(`✅ [AI Engine] Generated 2 news-specific strategic questions via ${modelName}`);
-                    return parsed.questions.slice(0, 2);
+                    const inquiries = Array.isArray(parsed.suggestedInquiries) && parsed.suggestedInquiries.length > 0
+                        ? parsed.suggestedInquiries.slice(0, 4)
+                        : [];
+                    this.logger.log(`✅ [AI Engine] Generated 2 news-specific strategic questions & ${inquiries.length} dynamic inquiries via ${modelName}`);
+                    return {
+                        questions: parsed.questions.slice(0, 2),
+                        suggestedInquiries: inquiries,
+                    };
                 }
             }
             catch (err) {

@@ -570,30 +570,66 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         if (!article)
             throw new NotFoundException('Article not found');
         const isBn = lang === 'bn';
-        const cachedQuestions = isBn ? article.strategicQuestionsBn : article.strategicQuestionsEn;
-        if (cachedQuestions && Array.isArray(cachedQuestions) && cachedQuestions.length >= 2) {
-            return { questions: cachedQuestions };
-        }
+        const cached = isBn ? article.strategicQuestionsBn : article.strategicQuestionsEn;
         const titleToUse = isBn ? (article.titleBn || article.title) : (article.titleEn || article.title);
         const summaryToUse = isBn ? (article.summaryBn || article.summary) : (article.summaryEn || article.summary);
         const contentToUse = isBn ? article.content : (article.contentEn || article.content);
-        const questions = await this.aiService.generateStrategicQuestions({
+        const generateDynamicInquiries = (qList) => {
+            const q1 = qList[0]?.question || '';
+            const q2 = qList[1]?.question || '';
+            if (isBn) {
+                return [
+                    q1 ? `${q1}` : `এই সংবাদের মূল সারসংক্ষেপ ও প্রেক্ষাপট কী?`,
+                    q2 ? `${q2}` : `এর ফলে সংশ্লিষ্ট খাত বা বাজারে কী পরিবর্তন আসবে?`,
+                    `"${titleToUse.slice(0, 45)}..." - এর দীর্ঘমেয়াদি প্রভাব কী হতে পারে?`,
+                    `প্রতিবেদনে কোন গুরুত্বপূর্ণ দিকগুলোর উত্তর এখনো দেওয়া হয়নি?`,
+                ];
+            }
+            return [
+                q1 ? `${q1}` : `What are the core context and takeaways of this report?`,
+                q2 ? `${q2}` : `What are the forward-looking impacts and policy implications?`,
+                `How does "${titleToUse.slice(0, 50)}..." impact stakeholders?`,
+                `What crucial aspects or questions remain unanswered in this dispatch?`,
+            ];
+        };
+        if (cached) {
+            if (!Array.isArray(cached) && Array.isArray(cached.questions) && cached.questions.length >= 2) {
+                const inquiries = Array.isArray(cached.suggestedInquiries) && cached.suggestedInquiries.length > 0
+                    ? cached.suggestedInquiries
+                    : generateDynamicInquiries(cached.questions);
+                return { questions: cached.questions, suggestedInquiries: inquiries };
+            }
+            if (Array.isArray(cached) && cached.length >= 2) {
+                return { questions: cached, suggestedInquiries: generateDynamicInquiries(cached) };
+            }
+        }
+        const aiResult = await this.aiService.generateStrategicQuestions({
             title: titleToUse,
             summary: summaryToUse,
             content: contentToUse,
             sourceName: article.source?.name,
         }, lang);
-        if (questions && questions.length >= 2) {
+        if (aiResult && Array.isArray(aiResult.questions) && aiResult.questions.length >= 2) {
+            const suggestedInquiries = aiResult.suggestedInquiries && aiResult.suggestedInquiries.length > 0
+                ? aiResult.suggestedInquiries
+                : generateDynamicInquiries(aiResult.questions);
+            const toStore = {
+                questions: aiResult.questions,
+                suggestedInquiries,
+            };
             const updateData = isBn
-                ? { strategicQuestionsBn: questions }
-                : { strategicQuestionsEn: questions };
+                ? { strategicQuestionsBn: toStore }
+                : { strategicQuestionsEn: toStore };
             this.prisma.article
                 .update({
                 where: { id: articleId },
                 data: updateData,
             })
-                .catch((err) => this.logger.warn(`Failed to cache strategic questions: ${err.message}`));
-            return { questions };
+                .catch((err) => this.logger.warn(`Failed to cache strategic questions & dynamic inquiries: ${err.message}`));
+            return {
+                questions: aiResult.questions,
+                suggestedInquiries,
+            };
         }
         const firstAnalysis = article.analyses?.[0];
         const fallbackQuestions = isBn
@@ -617,7 +653,10 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                     answer: firstAnalysis?.secondOrderEffects?.[0] || 'Stakeholders should monitor upcoming administrative notices and market response in the coming weeks.',
                 },
             ];
-        return { questions: fallbackQuestions };
+        return {
+            questions: fallbackQuestions,
+            suggestedInquiries: generateDynamicInquiries(fallbackQuestions),
+        };
     }
     async chatWithArticle(articleId, message, history = [], lang = 'en') {
         const article = await this.findById(articleId);
