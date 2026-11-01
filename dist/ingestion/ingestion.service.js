@@ -90,14 +90,51 @@ let IngestionService = IngestionService_1 = class IngestionService {
             .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, ' ')
             .replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, ' ')
             .replace(/\{"@context"[\s\S]*?\}(?:\s*\{"@context"[\s\S]*?\})*/g, ' ')
+            .replace(/<\/(p|div|h[1-6]|li|blockquote)>/gi, '\n\n')
+            .replace(/<(br|hr)\s*\/?>/gi, '\n\n')
             .replace(/<[^>]*>/g, ' ')
+            .replace(/&lsquo;/g, '‘')
+            .replace(/&rsquo;/g, '’')
+            .replace(/&ldquo;/g, '“')
+            .replace(/&rdquo;/g, '”')
+            .replace(/&sbquo;/g, '‚')
+            .replace(/&bdquo;/g, '„')
+            .replace(/&quot;/g, '"')
+            .replace(/&apos;/g, "'")
+            .replace(/&#039;/g, "'")
+            .replace(/&#39;/g, "'")
             .replace(/&amp;/g, '&')
             .replace(/&lt;/g, '<')
             .replace(/&gt;/g, '>')
-            .replace(/&quot;/g, '"')
-            .replace(/&#039;/g, "'")
             .replace(/&nbsp;/g, ' ')
-            .replace(/\s+/g, ' ')
+            .replace(/&hellip;/g, '...')
+            .replace(/&mdash;/g, '—')
+            .replace(/&ndash;/g, '–')
+            .replace(/&#8216;/g, '‘')
+            .replace(/&#8217;/g, '’')
+            .replace(/&#8220;/g, '“')
+            .replace(/&#8221;/g, '”')
+            .replace(/&#8211;/g, '–')
+            .replace(/&#8212;/g, '—')
+            .replace(/&#8230;/g, '...')
+            .replace(/&#(\d+);/g, (_, dec) => {
+            try {
+                return String.fromCharCode(parseInt(dec, 10));
+            }
+            catch {
+                return '';
+            }
+        })
+            .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+            try {
+                return String.fromCharCode(parseInt(hex, 16));
+            }
+            catch {
+                return '';
+            }
+        })
+            .replace(/[ \t]+/g, ' ')
+            .replace(/\n\s*\n/g, '\n\n')
             .trim();
     }
     generateIntelligenceDossier(title, summary, sourceName) {
