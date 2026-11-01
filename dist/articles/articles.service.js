@@ -181,18 +181,37 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         const article = await this.findById(id);
         if (!article)
             throw new NotFoundException('Article not found');
+        const isDefaultBangla = (article.language === 'bn') || /[\u0980-\u09FF]/.test(article.title);
+        const firstAnalysis = article.analyses?.[0];
         if (targetLang === 'bn') {
-            const isAlreadyBengali = /[\u0980-\u09FF]/.test(article.title);
-            const firstAnalysis = article.analyses?.[0];
-            const hasEnglishDossier = firstAnalysis &&
-                ((firstAnalysis.whyItMatters && !/[\u0980-\u09FF]/.test(firstAnalysis.whyItMatters)) ||
-                    (firstAnalysis.bdImplications && !/[\u0980-\u09FF]/.test(firstAnalysis.bdImplications)));
-            const isShortContent = !article.content || article.content.trim().length < 400 || !article.content.includes('\n');
-            if (isAlreadyBengali && !hasEnglishDossier && !isShortContent) {
+            if (isDefaultBangla) {
                 return {
-                    titleBn: article.titleBn || article.title,
-                    summaryBn: article.summaryBn || article.summary,
+                    titleBn: article.title,
+                    summaryBn: article.summary,
                     contentBn: article.content,
+                    title: article.title,
+                    summary: article.summary,
+                    content: article.content,
+                    dossierBn: firstAnalysis
+                        ? {
+                            whatHappened: firstAnalysis.whatChanged,
+                            whyItHappened: firstAnalysis.whyItMatters,
+                            bdImplications: firstAnalysis.bdImplications,
+                            careerBusinessImpact: firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                            whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                            indicatorsToWatch: firstAnalysis.whatToMonitor,
+                        }
+                        : undefined,
+                };
+            }
+            if (article.titleBn && article.contentBn && /[\u0980-\u09FF]/.test(article.contentBn)) {
+                return {
+                    titleBn: article.titleBn,
+                    summaryBn: article.summaryBn || article.summary,
+                    contentBn: article.contentBn,
+                    title: article.titleBn,
+                    summary: article.summaryBn || article.summary,
+                    content: article.contentBn,
                     dossierBn: firstAnalysis
                         ? {
                             whatHappened: firstAnalysis.whatChanged,
@@ -226,15 +245,15 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                     titleBn: translation.titleBn,
                     summaryBn: translation.summaryBn,
                 };
-                if (translation.contentBn && translation.contentBn.length > (article.content?.length || 0)) {
-                    updateData.content = translation.contentBn;
+                if (translation.contentBn) {
+                    updateData.contentBn = translation.contentBn;
                 }
                 this.prisma.article
                     .update({
                     where: { id },
                     data: updateData,
                 })
-                    .catch((err) => this.logger.warn(`Failed to cache translated titleBn/content: ${err.message}`));
+                    .catch((err) => this.logger.warn(`Failed to cache translated titleBn/contentBn: ${err.message}`));
                 if (firstAnalysis && translation.dossierBn) {
                     const d = translation.dossierBn;
                     this.prisma.articleAnalysis
@@ -255,18 +274,14 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
             }
         }
         else if (targetLang === 'en') {
-            const isBengaliTitle = /[\u0980-\u09FF]/.test(article.title);
-            const isBengaliSummary = /[\u0980-\u09FF]/.test(article.summary || '');
-            const isBengaliContent = /[\u0980-\u09FF]/.test(article.content || '');
-            const firstAnalysis = article.analyses?.[0];
-            if (article.titleEn && article.contentEn && (!isBengaliTitle || article.titleEn)) {
+            if (!isDefaultBangla) {
                 return {
-                    titleEn: article.titleEn,
-                    summaryEn: article.summaryEn || article.summary,
-                    contentEn: article.contentEn || article.content,
-                    title: article.titleEn,
-                    summary: article.summaryEn || article.summary,
-                    content: article.contentEn || article.content,
+                    titleEn: article.title,
+                    summaryEn: article.summary,
+                    contentEn: article.content,
+                    title: article.title,
+                    summary: article.summary,
+                    content: article.content,
                     dossierEn: firstAnalysis
                         ? {
                             whatHappened: firstAnalysis.whatChanged,
@@ -279,14 +294,14 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                         : undefined,
                 };
             }
-            if (!isBengaliTitle && !isBengaliSummary && (!isBengaliContent || (article.content && article.content.length > 300))) {
+            if (article.titleEn && article.contentEn) {
                 return {
-                    titleEn: article.title,
-                    summaryEn: article.summary,
-                    contentEn: article.content,
-                    title: article.title,
-                    summary: article.summary,
-                    content: article.content,
+                    titleEn: article.titleEn,
+                    summaryEn: article.summaryEn || article.summary,
+                    contentEn: article.contentEn || article.content,
+                    title: article.titleEn,
+                    summary: article.summaryEn || article.summary,
+                    content: article.contentEn || article.content,
                     dossierEn: firstAnalysis
                         ? {
                             whatHappened: firstAnalysis.whatChanged,

@@ -212,20 +212,42 @@ export class ArticlesService {
     const article = await this.findById(id);
     if (!article) throw new NotFoundException('Article not found');
 
-    if (targetLang === 'bn') {
-      const isAlreadyBengali = /[\u0980-\u09FF]/.test(article.title);
-      const firstAnalysis = article.analyses?.[0];
-      const hasEnglishDossier =
-        firstAnalysis &&
-        ((firstAnalysis.whyItMatters && !/[\u0980-\u09FF]/.test(firstAnalysis.whyItMatters)) ||
-          (firstAnalysis.bdImplications && !/[\u0980-\u09FF]/.test(firstAnalysis.bdImplications)));
-      const isShortContent = !article.content || article.content.trim().length < 400 || !article.content.includes('\n');
+    const isDefaultBangla = (article.language === 'bn') || /[\u0980-\u09FF]/.test(article.title);
+    const firstAnalysis = article.analyses?.[0];
 
-      if (isAlreadyBengali && !hasEnglishDossier && !isShortContent) {
+    if (targetLang === 'bn') {
+      // If article is default Bangla, do NOT translate it to Bangla; return original directly
+      if (isDefaultBangla) {
         return {
-          titleBn: article.titleBn || article.title,
-          summaryBn: article.summaryBn || article.summary,
+          titleBn: article.title,
+          summaryBn: article.summary,
           contentBn: article.content,
+          title: article.title,
+          summary: article.summary,
+          content: article.content,
+          dossierBn: firstAnalysis
+            ? {
+                whatHappened: firstAnalysis.whatChanged,
+                whyItHappened: firstAnalysis.whyItMatters,
+                bdImplications: firstAnalysis.bdImplications,
+                careerBusinessImpact:
+                  firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                indicatorsToWatch: firstAnalysis.whatToMonitor,
+              }
+            : undefined,
+        };
+      }
+
+      // If already cached in Bangla in DB
+      if (article.titleBn && (article as any).contentBn && /[\u0980-\u09FF]/.test((article as any).contentBn)) {
+        return {
+          titleBn: article.titleBn,
+          summaryBn: article.summaryBn || article.summary,
+          contentBn: (article as any).contentBn,
+          title: article.titleBn,
+          summary: article.summaryBn || article.summary,
+          content: (article as any).contentBn,
           dossierBn: firstAnalysis
             ? {
                 whatHappened: firstAnalysis.whatChanged,
@@ -260,14 +282,14 @@ export class ArticlesService {
       });
 
       if (translation) {
-        // Cache translated titleBn, summaryBn, and enriched content in DB
+        // Cache translated titleBn, summaryBn, and contentBn in DB
         const updateData: Record<string, any> = {
           titleBn: translation.titleBn,
           summaryBn: translation.summaryBn,
         };
 
-        if (translation.contentBn && translation.contentBn.length > (article.content?.length || 0)) {
-          updateData.content = translation.contentBn;
+        if (translation.contentBn) {
+          updateData.contentBn = translation.contentBn;
         }
 
         this.prisma.article
@@ -275,7 +297,7 @@ export class ArticlesService {
             where: { id },
             data: updateData,
           })
-          .catch((err) => this.logger.warn(`Failed to cache translated titleBn/content: ${err.message}`));
+          .catch((err) => this.logger.warn(`Failed to cache translated titleBn/contentBn: ${err.message}`));
 
         if (firstAnalysis && translation.dossierBn) {
           const d = translation.dossierBn;
@@ -297,20 +319,15 @@ export class ArticlesService {
         return translation;
       }
     } else if (targetLang === 'en') {
-      const isBengaliTitle = /[\u0980-\u09FF]/.test(article.title);
-      const isBengaliSummary = /[\u0980-\u09FF]/.test(article.summary || '');
-      const isBengaliContent = /[\u0980-\u09FF]/.test(article.content || '');
-      const firstAnalysis = article.analyses?.[0];
-
-      // If already cached in English in DB
-      if (article.titleEn && article.contentEn && (!isBengaliTitle || article.titleEn)) {
+      // If article is default English, do NOT translate it to English; return original directly
+      if (!isDefaultBangla) {
         return {
-          titleEn: article.titleEn,
-          summaryEn: article.summaryEn || article.summary,
-          contentEn: article.contentEn || article.content,
-          title: article.titleEn,
-          summary: article.summaryEn || article.summary,
-          content: article.contentEn || article.content,
+          titleEn: article.title,
+          summaryEn: article.summary,
+          contentEn: article.content,
+          title: article.title,
+          summary: article.summary,
+          content: article.content,
           dossierEn: firstAnalysis
             ? {
                 whatHappened: firstAnalysis.whatChanged,
@@ -325,15 +342,15 @@ export class ArticlesService {
         };
       }
 
-      // If the original article is already in English and has no Bengali text
-      if (!isBengaliTitle && !isBengaliSummary && (!isBengaliContent || (article.content && article.content.length > 300))) {
+      // If already cached in English in DB
+      if (article.titleEn && article.contentEn) {
         return {
-          titleEn: article.title,
-          summaryEn: article.summary,
-          contentEn: article.content,
-          title: article.title,
-          summary: article.summary,
-          content: article.content,
+          titleEn: article.titleEn,
+          summaryEn: article.summaryEn || article.summary,
+          contentEn: article.contentEn || article.content,
+          title: article.titleEn,
+          summary: article.summaryEn || article.summary,
+          content: article.contentEn || article.content,
           dossierEn: firstAnalysis
             ? {
                 whatHappened: firstAnalysis.whatChanged,

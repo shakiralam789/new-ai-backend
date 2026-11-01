@@ -5,8 +5,9 @@ export declare class InterestsController {
     private readonly ingestionService;
     constructor(interestsService: InterestsService, ingestionService: IngestionService);
     getCategories(): Promise<{
-        description: string | null;
         id: string;
+        isActive: boolean;
+        description: string | null;
         slug: string;
         nameEn: string;
         nameBn: string;
@@ -14,7 +15,6 @@ export declare class InterestsController {
         keywords: string[];
         negativeKeywords: string[];
         sortOrder: number;
-        isActive: boolean;
     }[]>;
     getAdminCategories(): Promise<{
         subscriberCount: number;
@@ -22,8 +22,9 @@ export declare class InterestsController {
         _count: {
             userInterests: number;
         };
-        description: string | null;
         id: string;
+        isActive: boolean;
+        description: string | null;
         slug: string;
         nameEn: string;
         nameBn: string;
@@ -31,7 +32,6 @@ export declare class InterestsController {
         keywords: string[];
         negativeKeywords: string[];
         sortOrder: number;
-        isActive: boolean;
     }[]>;
     createCategory(body: {
         nameEn: string;
@@ -44,8 +44,9 @@ export declare class InterestsController {
         sortOrder?: number;
         isActive?: boolean;
     }): Promise<{
-        description: string | null;
         id: string;
+        isActive: boolean;
+        description: string | null;
         slug: string;
         nameEn: string;
         nameBn: string;
@@ -53,7 +54,6 @@ export declare class InterestsController {
         keywords: string[];
         negativeKeywords: string[];
         sortOrder: number;
-        isActive: boolean;
     }>;
     updateCategory(id: string, body: {
         nameEn?: string;
@@ -66,8 +66,9 @@ export declare class InterestsController {
         sortOrder?: number;
         isActive?: boolean;
     }): Promise<{
-        description: string | null;
         id: string;
+        isActive: boolean;
+        description: string | null;
         slug: string;
         nameEn: string;
         nameBn: string;
@@ -75,7 +76,6 @@ export declare class InterestsController {
         keywords: string[];
         negativeKeywords: string[];
         sortOrder: number;
-        isActive: boolean;
     }>;
     deleteCategory(id: string): Promise<{
         success: boolean;
@@ -88,8 +88,9 @@ export declare class InterestsController {
     }>;
     getMyInterests(userId: string): Promise<({
         category: {
-            description: string | null;
             id: string;
+            isActive: boolean;
+            description: string | null;
             slug: string;
             nameEn: string;
             nameBn: string;
@@ -97,7 +98,6 @@ export declare class InterestsController {
             keywords: string[];
             negativeKeywords: string[];
             sortOrder: number;
-            isActive: boolean;
         };
     } & {
         id: string;
@@ -109,8 +109,9 @@ export declare class InterestsController {
         categoryIds: string[];
     }): Promise<({
         category: {
-            description: string | null;
             id: string;
+            isActive: boolean;
+            description: string | null;
             slug: string;
             nameEn: string;
             nameBn: string;
@@ -118,7 +119,6 @@ export declare class InterestsController {
             keywords: string[];
             negativeKeywords: string[];
             sortOrder: number;
-            isActive: boolean;
         };
     } & {
         id: string;

@@ -294,6 +294,7 @@ model Article {
   summaryBn       String?       @map("summary_bn")
   summaryEn       String?       @map("summary_en")
   content         String?       // Permitted extracted text
+  contentBn       String?       @map("content_bn")
   contentEn       String?       @map("content_en")
   strategicQuestionsBn Json?    @map("strategic_questions_bn")
   strategicQuestionsEn Json?    @map("strategic_questions_en")
