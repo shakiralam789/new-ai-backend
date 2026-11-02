@@ -12,6 +12,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import Parser from 'rss-parser';
+import { execSync } from 'child_process';
 let IngestionService = IngestionService_1 = class IngestionService {
     prisma;
     aiService;
@@ -416,34 +417,48 @@ let IngestionService = IngestionService_1 = class IngestionService {
             return candidate;
         }
         if (canonicalUrl && (canonicalUrl.startsWith('http://') || canonicalUrl.startsWith('https://'))) {
+            let pageHtml = null;
             try {
                 const res = await fetch(canonicalUrl, {
                     headers: {
-                        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+                        'Accept-Language': 'en-US,en;q=0.5',
                     },
                     signal: AbortSignal.timeout(4000),
                 });
                 if (res.ok) {
-                    const html = await res.text();
-                    const ogMatch = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
-                        html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
-                        html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i) ||
-                        html.match(/<meta[^>]+property=["']og:image:url["'][^>]+content=["']([^"']+)["']/i);
-                    if (ogMatch && ogMatch[1]) {
-                        let img = ogMatch[1].trim().replace(/&amp;/g, '&');
-                        if (img.startsWith('//'))
-                            img = 'https:' + img;
-                        else if (img.startsWith('/')) {
-                            const cleanDomain = domain.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
-                            img = `https://${cleanDomain}${img}`;
-                        }
-                        if (this.isValidNewsCoverImage(img)) {
-                            return img;
-                        }
-                    }
+                    pageHtml = await res.text();
                 }
             }
             catch {
+            }
+            if (!pageHtml) {
+                try {
+                    const safeUrl = canonicalUrl.replace(/"/g, '\\"');
+                    const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
+                    pageHtml = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
+                }
+                catch {
+                }
+            }
+            if (pageHtml) {
+                const ogMatch = pageHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+                    pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
+                    pageHtml.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i) ||
+                    pageHtml.match(/<meta[^>]+property=["']og:image:url["'][^>]+content=["']([^"']+)["']/i);
+                if (ogMatch && ogMatch[1]) {
+                    let img = ogMatch[1].trim().replace(/&amp;/g, '&');
+                    if (img.startsWith('//'))
+                        img = 'https:' + img;
+                    else if (img.startsWith('/')) {
+                        const cleanDomain = domain.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+                        img = `https://${cleanDomain}${img}`;
+                    }
+                    if (this.isValidNewsCoverImage(img)) {
+                        return img;
+                    }
+                }
             }
         }
         if (this.isValidNewsCoverImage(item.enclosure?.url)) {
