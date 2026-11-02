@@ -134,8 +134,12 @@ let IngestionService = IngestionService_1 = class IngestionService {
                 return '';
             }
         })
+            .replace(/\s*\[\s*(?:…|\.{2,}|&hellip;|#8230)\s*\]/gi, '')
+            .replace(/\s*\[…\]/gi, '')
+            .replace(/\s*\[\.\.\.\]/gi, '')
             .replace(/[ \t]+/g, ' ')
             .replace(/\n\s*\n/g, '\n\n')
+            .replace(/\s*(?:…|\.{3,})\s*$/g, '')
             .trim();
     }
     generateIntelligenceDossier(title, summary, sourceName) {
@@ -565,7 +569,12 @@ let IngestionService = IngestionService_1 = class IngestionService {
                     const imageUrl = await this.fetchRealCoverImage(link, item, rawContent, source.domain);
                     const isBangla = source.language === 'bn' || /[\u0980-\u09FF]/.test(title);
                     let fullContent = cleanText;
-                    if ((fullContent.length < 350 || fullContent.endsWith('...')) && this.aiService.isAvailable()) {
+                    const isTruncated = fullContent.length < 750 ||
+                        (!fullContent.includes('\n\n') && fullContent.length < 900) ||
+                        fullContent.endsWith('...') ||
+                        fullContent.endsWith('…') ||
+                        /\[\s*(?:…|\.{2,})\s*\]\s*$/.test(fullContent);
+                    if (isTruncated && this.aiService.isAvailable()) {
                         try {
                             const expanded = await this.aiService.expandFullArticle(title, summary, source.name, isBangla ? 'bn' : (source.language || 'en'));
                             if (expanded && expanded.length > fullContent.length) {

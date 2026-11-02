@@ -161,9 +161,13 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         });
         if (!article)
             throw new NotFoundException('Article not found');
-        const isTruncated = !article.content ||
-            article.content.trim().length < 350 ||
-            article.content.trim().endsWith('...');
+        const contentTrimmed = article.content?.trim() || '';
+        const hasMultipleParagraphs = contentTrimmed.includes('\n\n') || contentTrimmed.includes('\n');
+        const isTruncated = !contentTrimmed ||
+            contentTrimmed.length < 750 ||
+            (!hasMultipleParagraphs && contentTrimmed.length < 900) ||
+            contentTrimmed.endsWith('...') ||
+            contentTrimmed.endsWith('…');
         if (isTruncated) {
             const enriched = await this.enrichArticleContent(article);
             if (enriched && enriched.length > (article.content?.length || 0)) {
@@ -442,28 +446,42 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
     }
     async scrapeWebArticle(url) {
         try {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 5000);
-            const res = await fetch(url, {
-                signal: controller.signal,
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                    'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
-                },
-            });
-            clearTimeout(timeout);
-            if (!res.ok)
-                return null;
-            let html = await res.text();
-            if (html.includes('Cloudflare') || html.includes('Attention Required'))
+            let html = null;
+            try {
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 5000);
+                const res = await fetch(url, {
+                    signal: controller.signal,
+                    headers: {
+                        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                        'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
+                    },
+                });
+                clearTimeout(timeout);
+                if (res.ok) {
+                    html = await res.text();
+                }
+            }
+            catch {
+            }
+            if (!html || html.includes('Cloudflare') || html.includes('Attention Required')) {
+                try {
+                    const safeUrl = url.replace(/"/g, '\\"');
+                    const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
+                    html = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
+                }
+                catch {
+                }
+            }
+            if (!html)
                 return null;
             html = html
                 .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, ' ')
                 .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, ' ')
                 .replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, ' ')
                 .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, ' ');
-            const pMatches = html.match(/<p[^>]*>([\s\S]*?)<\/p>/gi);
+            const pMatches = html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/gi);
             if (pMatches && pMatches.length > 2) {
                 const cleanParagraphs = pMatches
                     .map((p) => p
@@ -510,7 +528,9 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
             text.includes('প্রকাশক:') ||
             text.includes('সম্পাদক:') ||
             text.includes('লাইভ টিভি') ||
-            text.includes('খুঁজুন অনুসরণ করুন') ||
+            text.includes('অনুসরণ করুন') ||
+            text.includes('খুঁজুন') ||
+            text.includes('চ্যানেল আই পরিবার') ||
             (text.includes('রাজনীতি') && text.includes('অর্থনীতি') && text.includes('খেলা')) ||
             text.includes('গুগল পছন্দে যুক্ত করুন') ||
             text.includes('আরও পড়ুন') ||

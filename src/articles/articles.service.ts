@@ -183,11 +183,15 @@ export class ArticlesService {
 
     if (!article) throw new NotFoundException('Article not found');
 
-    // If content is truncated (less than 350 chars or ends with '...'), automatically hydrate full content
+    // If content is truncated (less than 750 chars, only 1 paragraph with < 900 chars, or ends with '...'), automatically hydrate full content
+    const contentTrimmed = article.content?.trim() || '';
+    const hasMultipleParagraphs = contentTrimmed.includes('\n\n') || contentTrimmed.includes('\n');
     const isTruncated =
-      !article.content ||
-      article.content.trim().length < 350 ||
-      article.content.trim().endsWith('...');
+      !contentTrimmed ||
+      contentTrimmed.length < 750 ||
+      (!hasMultipleParagraphs && contentTrimmed.length < 900) ||
+      contentTrimmed.endsWith('...') ||
+      contentTrimmed.endsWith('…');
 
     if (isTruncated) {
       const enriched = await this.enrichArticleContent(article);
@@ -533,21 +537,39 @@ export class ArticlesService {
    */
   private async scrapeWebArticle(url: string): Promise<string | null> {
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
-        },
-      });
-      clearTimeout(timeout);
-      if (!res.ok) return null;
-      let html = await res.text();
-      if (html.includes('Cloudflare') || html.includes('Attention Required')) return null;
+      let html: string | null = null;
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(url, {
+          signal: controller.signal,
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
+          },
+        });
+        clearTimeout(timeout);
+        if (res.ok) {
+          html = await res.text();
+        }
+      } catch {
+        // fetch failed or timed out
+      }
+
+      // Resilient curl fallback if direct fetch blocked or failed
+      if (!html || html.includes('Cloudflare') || html.includes('Attention Required')) {
+        try {
+          const safeUrl = url.replace(/"/g, '\\"');
+          const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
+          html = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
+        } catch {
+          // ignore curl error
+        }
+      }
+
+      if (!html) return null;
 
       // 1. Strip all scripts, styles, noscript, and iframe tags and their inner content
       html = html
@@ -556,7 +578,7 @@ export class ArticlesService {
         .replace(/<noscript\b[^<]*(?:(?!<\/noscript>)<[^<]*)*<\/noscript>/gi, ' ')
         .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, ' ');
 
-      const pMatches = html.match(/<p[^>]*>([\s\S]*?)<\/p>/gi);
+      const pMatches = html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/gi);
       if (pMatches && pMatches.length > 2) {
         const cleanParagraphs = pMatches
           .map((p) =>
@@ -611,7 +633,9 @@ export class ArticlesService {
       text.includes('প্রকাশক:') ||
       text.includes('সম্পাদক:') ||
       text.includes('লাইভ টিভি') ||
-      text.includes('খুঁজুন অনুসরণ করুন') ||
+      text.includes('অনুসরণ করুন') ||
+      text.includes('খুঁজুন') ||
+      text.includes('চ্যানেল আই পরিবার') ||
       (text.includes('রাজনীতি') && text.includes('অর্থনীতি') && text.includes('খেলা')) ||
       text.includes('গুগল পছন্দে যুক্ত করুন') ||
       text.includes('আরও পড়ুন') ||
