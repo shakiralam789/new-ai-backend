@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
+import { execSync } from 'child_process';
 
 @Injectable()
 export class ArticlesService {
@@ -202,7 +203,69 @@ export class ArticlesService {
       }
     }
 
+    // If imageUrl is missing, dynamically resolve the authentic cover image on-the-fly
+    if (!article.imageUrl && article.canonicalUrl) {
+      const resolvedImg = await this.resolveCoverImage(article.canonicalUrl);
+      if (resolvedImg) {
+        article.imageUrl = resolvedImg;
+        this.prisma.article
+          .update({
+            where: { id: article.id },
+            data: { imageUrl: resolvedImg },
+          })
+          .catch((err) => this.logger.warn(`Failed to persist resolved cover image: ${err.message}`));
+      }
+    }
+
     return article;
+  }
+
+  private async resolveCoverImage(canonicalUrl: string): Promise<string | null> {
+    if (!canonicalUrl || (!canonicalUrl.startsWith('http://') && !canonicalUrl.startsWith('https://'))) {
+      return null;
+    }
+    let pageHtml: string | null = null;
+    try {
+      const res = await fetch(canonicalUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+          'Accept-Language': 'en-US,en;q=0.5',
+        },
+        signal: AbortSignal.timeout(4000),
+      });
+      if (res.ok) {
+        pageHtml = await res.text();
+      }
+    } catch {
+      // Ignore
+    }
+
+    if (!pageHtml) {
+      try {
+        const safeUrl = canonicalUrl.replace(/"/g, '\\"');
+        const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
+        pageHtml = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (pageHtml) {
+      const ogMatch =
+        pageHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+        pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
+        pageHtml.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["']([^"']+)["']/i) ||
+        pageHtml.match(/<meta[^>]+property=["']og:image:url["'][^>]+content=["']([^"']+)["']/i);
+
+      if (ogMatch && ogMatch[1]) {
+        let img = ogMatch[1].trim().replace(/&amp;/g, '&');
+        if (img.startsWith('//')) img = 'https:' + img;
+        return img;
+      }
+    }
+    return null;
   }
 
   /**
@@ -625,68 +688,58 @@ export class ArticlesService {
         (a) => !a.titleEn && /[\u0980-\u09FF]/.test(a.title),
       );
 
+      // Fire-and-forget translation in background without blocking user response
       if (needsEn.length > 0 && this.aiService.isAvailable()) {
-        try {
-          const translated = await this.aiService.batchTranslateHeadlinesToEnglish(
-            needsEn.slice(0, 15).map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
-          );
-
-          if (translated && translated.length > 0) {
-            const map = new Map(translated.map((t) => [t.id, t]));
-            Promise.all(
-              translated.map((t) =>
-                this.prisma.article.update({
-                  where: { id: t.id },
-                  data: { titleEn: t.titleEn, summaryEn: t.summaryEn },
-                }).catch(() => null),
-              ),
-            ).catch(() => null);
-
-            return articles.map((a) => {
-              const tr = map.get(a.id);
-              if (tr) {
-                return { ...a, titleEn: tr.titleEn, summaryEn: tr.summaryEn || a.summary };
-              }
-              return a;
-            });
-          }
-        } catch (err: any) {
-          this.logger.warn(`Batch English translation failed: ${err.message}`);
-        }
+        this.aiService
+          .batchTranslateHeadlinesToEnglish(
+            needsEn.slice(0, 10).map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
+          )
+          .then((translated) => {
+            if (translated && translated.length > 0) {
+              Promise.all(
+                translated.map((t) =>
+                  this.prisma.article
+                    .update({
+                      where: { id: t.id },
+                      data: { titleEn: t.titleEn, summaryEn: t.summaryEn },
+                    })
+                    .catch(() => null),
+                ),
+              ).catch(() => null);
+            }
+          })
+          .catch((err: any) => {
+            this.logger.warn(`Batch English translation background error: ${err.message}`);
+          });
       }
     } else if (isBn) {
       const needsBn = articles.filter(
         (a) => (!a.titleBn || !/[\u0980-\u09FF]/.test(a.titleBn)) && !/[\u0980-\u09FF]/.test(a.title),
       );
 
+      // Fire-and-forget translation in background without blocking user response
       if (needsBn.length > 0 && this.aiService.isAvailable()) {
-        try {
-          const translated = await this.aiService.batchTranslateHeadlinesToBangla(
-            needsBn.slice(0, 15).map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
-          );
-
-          if (translated && translated.length > 0) {
-            const map = new Map(translated.map((t) => [t.id, t]));
-            Promise.all(
-              translated.map((t) =>
-                this.prisma.article.update({
-                  where: { id: t.id },
-                  data: { titleBn: t.titleBn, summaryBn: t.summaryBn },
-                }).catch(() => null),
-              ),
-            ).catch(() => null);
-
-            return articles.map((a) => {
-              const tr = map.get(a.id);
-              if (tr) {
-                return { ...a, titleBn: tr.titleBn, summaryBn: tr.summaryBn || a.summary };
-              }
-              return a;
-            });
-          }
-        } catch (err: any) {
-          this.logger.warn(`Batch Bangla translation failed: ${err.message}`);
-        }
+        this.aiService
+          .batchTranslateHeadlinesToBangla(
+            needsBn.slice(0, 10).map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
+          )
+          .then((translated) => {
+            if (translated && translated.length > 0) {
+              Promise.all(
+                translated.map((t) =>
+                  this.prisma.article
+                    .update({
+                      where: { id: t.id },
+                      data: { titleBn: t.titleBn, summaryBn: t.summaryBn },
+                    })
+                    .catch(() => null),
+                ),
+              ).catch(() => null);
+            }
+          })
+          .catch((err: any) => {
+            this.logger.warn(`Batch Bangla translation background error: ${err.message}`);
+          });
       }
     }
 

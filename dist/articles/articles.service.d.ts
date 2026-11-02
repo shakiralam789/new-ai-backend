@@ -116,6 +116,7 @@ export declare class ArticlesService {
         duplicateOfId: string | null;
         processingError: string | null;
     }>;
+    private resolveCoverImage;
     translateArticle(id: string, targetLang?: string): Promise<{
         titleBn: string;
         summaryBn: string;
