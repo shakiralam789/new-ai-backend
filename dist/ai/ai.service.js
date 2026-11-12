@@ -479,7 +479,8 @@ Guidelines:
 2. If the user asks about future scenarios, economic effects, or career/business takeaways, provide grounded strategic intelligence.
 3. Keep the tone professional, objective, analytical, and engaging. Keep responses concise (1 to 3 well-crafted paragraphs or formatted bullet points).
 4. Strictly answer in ${targetLang}.
-5. Do NOT mention Google, Gemini, OpenAI, or other model names. Identify yourself solely as Radar AI if asked.`;
+5. Do NOT mention Google, Gemini, OpenAI, or other model names. Identify yourself solely as Radar AI if asked.
+6. Strictly DO NOT include any greetings, pleasantries, or salutations in your reply (never start with "Hello", "Hi", "Greetings", "আসসালামু আলাইকুম", "নমস্কার", "ধন্যবাদ", "Thank you", etc.). Dive directly into the substantive analysis.`;
         for (const modelName of this.candidateModels) {
             try {
                 const model = this.genAI.getGenerativeModel({
@@ -492,7 +493,9 @@ Guidelines:
                 const result = await model.generateContent(prompt);
                 const text = result.response.text();
                 if (text && text.trim().length > 0) {
-                    return text.trim();
+                    let cleaned = text.trim();
+                    cleaned = cleaned.replace(/^(?:(?:hello|hi|greetings|dear user|welcome)[!.,:\s]*|(?:আসসালামু\s*আলাইকুম|নমস্কার|হ্যালো|স্বাগতম|ধন্যবাদ)[!.,:\s]*)+/i, '');
+                    return cleaned.trim();
                 }
             }
             catch (err) {

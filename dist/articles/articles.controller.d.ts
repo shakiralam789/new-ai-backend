@@ -54,9 +54,9 @@ export declare class ArticlesController {
             evidence: {
                 id: string;
                 evidence: string;
+                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
-                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
