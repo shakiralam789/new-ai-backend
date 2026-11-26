@@ -22,6 +22,7 @@ export class ArticlesController {
     @Query('sourceId') sourceId?: string,
     @Query('search') search?: string,
     @Query('lang') lang?: string,
+    @Query('date') date?: string,
   ) {
     return this.articlesService.findAll({
       page: page ? parseInt(page, 10) : 1,
@@ -31,6 +32,7 @@ export class ArticlesController {
       sourceId,
       search,
       lang,
+      date,
     });
   }
 
@@ -42,11 +44,13 @@ export class ArticlesController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
     @Query('lang') lang?: string,
+    @Query('date') date?: string,
   ) {
     return this.articlesService.getPersonalizedFeed(userId, {
       page: page ? parseInt(page, 10) : 1,
       limit: limit ? parseInt(limit, 10) : 30,
       lang,
+      date,
     });
   }
 

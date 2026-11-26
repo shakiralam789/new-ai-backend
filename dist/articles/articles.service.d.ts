@@ -5,6 +5,11 @@ export declare class ArticlesService {
     private readonly aiService;
     private readonly logger;
     constructor(prisma: PrismaService, aiService: AiService);
+    getDateFilter(dateStr?: string): Promise<{
+        gte: Date;
+        lte: Date;
+        dateStr: string;
+    } | null>;
     findAll(params: {
         page?: number;
         limit?: number;
@@ -13,6 +18,7 @@ export declare class ArticlesService {
         sourceId?: string;
         search?: string;
         lang?: string;
+        date?: string;
     }): Promise<{
         data: any[];
         meta: {
@@ -20,12 +26,15 @@ export declare class ArticlesService {
             page: number;
             limit: number;
             totalPages: number;
+            date: string;
+            isCurrentDate: boolean;
         };
     }>;
     getPersonalizedFeed(userId: string, params: {
         page?: number;
         limit?: number;
         lang?: string;
+        date?: string;
     }): Promise<{
         data: any[];
         meta: {
@@ -34,6 +43,8 @@ export declare class ArticlesService {
             limit: number;
             totalPages: number;
             userInterests: string[];
+            date: string;
+            isCurrentDate: boolean;
         };
     }>;
     findById(id: string): Promise<{
@@ -60,9 +71,9 @@ export declare class ArticlesService {
             evidence: {
                 id: string;
                 evidence: string;
-                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
+                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {

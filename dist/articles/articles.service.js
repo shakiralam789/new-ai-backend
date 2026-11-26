@@ -20,6 +20,54 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         this.prisma = prisma;
         this.aiService = aiService;
     }
+    async getDateFilter(dateStr) {
+        if (dateStr === 'all') {
+            return null;
+        }
+        let targetDateStr;
+        if (!dateStr || dateStr === 'today' || dateStr === 'current') {
+            const now = new Date();
+            const bstTime = new Date(now.getTime() + 6 * 60 * 60 * 1000);
+            const y = bstTime.getUTCFullYear();
+            const m = String(bstTime.getUTCMonth() + 1).padStart(2, '0');
+            const d = String(bstTime.getUTCDate()).padStart(2, '0');
+            targetDateStr = `${y}-${m}-${d}`;
+            const todayStart = new Date(`${targetDateStr}T00:00:00.000Z`);
+            const todayEnd = new Date(`${targetDateStr}T23:59:59.999Z`);
+            const todayCount = await this.prisma.article.count({
+                where: {
+                    status: 'PUBLISHED',
+                    publishedAt: { gte: todayStart, lte: todayEnd },
+                },
+            });
+            if (todayCount > 0) {
+                return { gte: todayStart, lte: todayEnd, dateStr: targetDateStr };
+            }
+            const latestArticle = await this.prisma.article.findFirst({
+                where: { status: 'PUBLISHED' },
+                orderBy: { publishedAt: 'desc' },
+                select: { publishedAt: true },
+            });
+            if (latestArticle?.publishedAt) {
+                const ly = latestArticle.publishedAt.getUTCFullYear();
+                const lm = String(latestArticle.publishedAt.getUTCMonth() + 1).padStart(2, '0');
+                const ld = String(latestArticle.publishedAt.getUTCDate()).padStart(2, '0');
+                targetDateStr = `${ly}-${lm}-${ld}`;
+            }
+        }
+        else {
+            const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+            if (match) {
+                targetDateStr = dateStr;
+            }
+            else {
+                return null;
+            }
+        }
+        const start = new Date(`${targetDateStr}T00:00:00.000Z`);
+        const end = new Date(`${targetDateStr}T23:59:59.999Z`);
+        return { gte: start, lte: end, dateStr: targetDateStr };
+    }
     async findAll(params) {
         const page = params.page || 1;
         const limit = Math.min(params.limit || 20, 100);
@@ -45,6 +93,13 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                 { content: { contains: params.search, mode: 'insensitive' } },
             ];
         }
+        const dateFilter = await this.getDateFilter(params.date);
+        if (dateFilter) {
+            where.publishedAt = {
+                gte: dateFilter.gte,
+                lte: dateFilter.lte,
+            };
+        }
         const [articles, total] = await Promise.all([
             this.prisma.article.findMany({
                 where,
@@ -67,6 +122,8 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                 page,
                 limit,
                 totalPages: Math.ceil(total / limit),
+                date: dateFilter ? dateFilter.dateStr : 'all',
+                isCurrentDate: !params.date || params.date === 'today' || params.date === 'current',
             },
         };
     }
@@ -82,6 +139,13 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         const where = {
             status: 'PUBLISHED',
         };
+        const dateFilter = await this.getDateFilter(params.date);
+        if (dateFilter) {
+            where.publishedAt = {
+                gte: dateFilter.gte,
+                lte: dateFilter.lte,
+            };
+        }
         if (userInterestSlugs.length > 0) {
             where.topics = {
                 some: {
@@ -106,20 +170,31 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         if (articles.length < limit && userInterestSlugs.length > 0) {
             const existingIds = articles.map((a) => a.id);
             const remaining = limit - articles.length;
-            const fallbackArticles = await this.prisma.article.findMany({
-                where: {
-                    status: 'PUBLISHED',
-                    id: { notIn: existingIds },
-                },
-                take: remaining,
-                orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
-                include: {
-                    source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-                    topics: { select: { topic: true, confidence: true } },
-                    analyses: true,
-                },
-            });
+            const fallbackWhere = {
+                status: 'PUBLISHED',
+                id: { notIn: existingIds },
+            };
+            if (dateFilter) {
+                fallbackWhere.publishedAt = {
+                    gte: dateFilter.gte,
+                    lte: dateFilter.lte,
+                };
+            }
+            const [fallbackArticles, fallbackCount] = await Promise.all([
+                this.prisma.article.findMany({
+                    where: fallbackWhere,
+                    take: remaining,
+                    orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
+                    include: {
+                        source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                        topics: { select: { topic: true, confidence: true } },
+                        analyses: true,
+                    },
+                }),
+                this.prisma.article.count({ where: fallbackWhere }),
+            ]);
             articles = [...articles, ...fallbackArticles];
+            total = total + fallbackCount;
         }
         const enriched = articles.map((art) => {
             const matched = art.topics
@@ -144,6 +219,8 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                 limit,
                 totalPages: Math.ceil(total / limit),
                 userInterests: userInterestSlugs,
+                date: dateFilter ? dateFilter.dateStr : 'all',
+                isCurrentDate: !params.date || params.date === 'today' || params.date === 'current',
             },
         };
     }

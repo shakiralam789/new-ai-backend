@@ -1,6 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UserRole } from '@prisma/client';
+import { promises as fs } from 'fs';
+import { join } from 'path';
 
 @Injectable()
 export class UsersService {
@@ -54,6 +56,8 @@ export class UsersService {
       company?: string;
       location?: string;
       bio?: string;
+      avatarUrl?: string | null;
+      coverUrl?: string | null;
     }>,
   ) {
     const { name, ...profileData } = data;
@@ -68,6 +72,59 @@ export class UsersService {
       create: { userId, ...profileData },
       update: profileData,
     });
+  }
+
+  /**
+   * Save uploaded base64 avatar or cover photo
+   */
+  async saveUserImage(
+    userId: string,
+    dataUrl: string,
+    type: 'avatar' | 'cover',
+  ) {
+    if (!dataUrl || typeof dataUrl !== 'string') {
+      throw new BadRequestException('Invalid image data provided');
+    }
+
+    // Match data:[<mediatype>];base64,<data>
+    const matches = dataUrl.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/);
+    if (!matches) {
+      throw new BadRequestException('Image must be a valid base64 data URL (e.g. data:image/jpeg;base64,...)');
+    }
+
+    let ext = matches[1].toLowerCase();
+    if (ext === 'jpeg') ext = 'jpg';
+    if (ext === 'svg+xml') ext = 'svg';
+
+    const base64Data = matches[2];
+    const buffer = Buffer.from(base64Data, 'base64');
+
+    if (buffer.length > 10 * 1024 * 1024) {
+      throw new BadRequestException('Image file size exceeds 10MB limit');
+    }
+
+    const folder = type === 'avatar' ? 'avatars' : 'covers';
+    const uploadDir = join(process.cwd(), 'uploads', folder);
+    await fs.mkdir(uploadDir, { recursive: true });
+
+    const filename = `${userId}-${Date.now()}.${ext}`;
+    const filePath = join(uploadDir, filename);
+    await fs.writeFile(filePath, buffer);
+
+    const relativeUrl = `/uploads/${folder}/${filename}`;
+
+    const updateData = type === 'avatar' ? { avatarUrl: relativeUrl } : { coverUrl: relativeUrl };
+    await this.prisma.userProfile.upsert({
+      where: { userId },
+      create: { userId, ...updateData },
+      update: updateData,
+    });
+
+    return {
+      success: true,
+      url: relativeUrl,
+      type,
+    };
   }
 
   /**

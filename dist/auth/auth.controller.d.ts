@@ -39,6 +39,8 @@ export declare class AuthController {
                 company: string | null;
                 location: string | null;
                 bio: string | null;
+                avatarUrl: string | null;
+                coverUrl: string | null;
                 userId: string;
             } | null;
             preferences: {
@@ -66,6 +68,8 @@ export declare class AuthController {
             company: string | null;
             location: string | null;
             bio: string | null;
+            avatarUrl: string | null;
+            coverUrl: string | null;
             userId: string;
         } | null;
         preferences: {

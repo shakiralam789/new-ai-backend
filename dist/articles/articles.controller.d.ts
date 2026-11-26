@@ -2,16 +2,18 @@ import { ArticlesService } from './articles.service.js';
 export declare class ArticlesController {
     private readonly articlesService;
     constructor(articlesService: ArticlesService);
-    findAll(page?: string, limit?: string, status?: string, topic?: string, sourceId?: string, search?: string, lang?: string): Promise<{
+    findAll(page?: string, limit?: string, status?: string, topic?: string, sourceId?: string, search?: string, lang?: string, date?: string): Promise<{
         data: any[];
         meta: {
             total: number;
             page: number;
             limit: number;
             totalPages: number;
+            date: string;
+            isCurrentDate: boolean;
         };
     }>;
-    getFeed(userId: string, page?: string, limit?: string, lang?: string): Promise<{
+    getFeed(userId: string, page?: string, limit?: string, lang?: string, date?: string): Promise<{
         data: any[];
         meta: {
             total: number;
@@ -19,6 +21,8 @@ export declare class ArticlesController {
             limit: number;
             totalPages: number;
             userInterests: string[];
+            date: string;
+            isCurrentDate: boolean;
         };
     }>;
     getSaved(userId: string, page?: string, limit?: string, lang?: string): Promise<{
@@ -54,9 +58,9 @@ export declare class ArticlesController {
             evidence: {
                 id: string;
                 evidence: string;
-                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
+                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {

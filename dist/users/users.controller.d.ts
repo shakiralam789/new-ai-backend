@@ -25,6 +25,8 @@ export declare class UsersController {
             company: string | null;
             location: string | null;
             bio: string | null;
+            avatarUrl: string | null;
+            coverUrl: string | null;
             userId: string;
         } | null;
         preferences: {
@@ -66,6 +68,8 @@ export declare class UsersController {
         company?: string;
         location?: string;
         bio?: string;
+        avatarUrl?: string | null;
+        coverUrl?: string | null;
     }): Promise<{
         id: string;
         profession: string | null;
@@ -73,7 +77,17 @@ export declare class UsersController {
         company: string | null;
         location: string | null;
         bio: string | null;
+        avatarUrl: string | null;
+        coverUrl: string | null;
         userId: string;
+    }>;
+    uploadMyImage(userId: string, body: {
+        dataUrl: string;
+        type: 'avatar' | 'cover';
+    }): Promise<{
+        success: boolean;
+        url: string;
+        type: "avatar" | "cover";
     }>;
     getPreferences(userId: string): Promise<{
         id: string;
@@ -119,6 +133,8 @@ export declare class UsersController {
             company: string | null;
             location: string | null;
             bio: string | null;
+            avatarUrl: string | null;
+            coverUrl: string | null;
             userId: string;
         } | null;
         preferences: {
@@ -177,6 +193,8 @@ export declare class UsersController {
                 company: string | null;
                 location: string | null;
                 bio: string | null;
+                avatarUrl: string | null;
+                coverUrl: string | null;
                 userId: string;
             } | null;
             interests: ({
@@ -225,6 +243,8 @@ export declare class UsersController {
             company: string | null;
             location: string | null;
             bio: string | null;
+            avatarUrl: string | null;
+            coverUrl: string | null;
             userId: string;
         } | null;
         preferences: {

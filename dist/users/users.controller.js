@@ -10,7 +10,7 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Get, Patch, Body, Param, Query, } from '@nestjs/common';
+import { Controller, Get, Patch, Post, Body, Param, Query, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
 import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
@@ -25,6 +25,9 @@ let UsersController = class UsersController {
     }
     async updateMyProfile(userId, body) {
         return this.usersService.updateProfile(userId, body);
+    }
+    async uploadMyImage(userId, body) {
+        return this.usersService.saveUserImage(userId, body.dataUrl, body.type);
     }
     async getPreferences(userId) {
         return this.usersService.getPreferences(userId);
@@ -65,6 +68,15 @@ __decorate([
     __metadata("design:paramtypes", [String, Object]),
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "updateMyProfile", null);
+__decorate([
+    Post('users/me/upload'),
+    ApiOperation({ summary: 'Upload avatar or cover image for current user' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "uploadMyImage", null);
 __decorate([
     Get('users/me/preferences'),
     ApiOperation({ summary: 'Get current user preferences' }),

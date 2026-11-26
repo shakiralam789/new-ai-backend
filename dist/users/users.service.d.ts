@@ -40,6 +40,8 @@ export declare class UsersService {
         company: string | null;
         location: string | null;
         bio: string | null;
+        avatarUrl: string | null;
+        coverUrl: string | null;
         userId: string;
     }>;
     updateProfile(userId: string, data: Partial<{
@@ -49,6 +51,8 @@ export declare class UsersService {
         company?: string;
         location?: string;
         bio?: string;
+        avatarUrl?: string | null;
+        coverUrl?: string | null;
     }>): Promise<{
         id: string;
         profession: string | null;
@@ -56,7 +60,14 @@ export declare class UsersService {
         company: string | null;
         location: string | null;
         bio: string | null;
+        avatarUrl: string | null;
+        coverUrl: string | null;
         userId: string;
+    }>;
+    saveUserImage(userId: string, dataUrl: string, type: 'avatar' | 'cover'): Promise<{
+        success: boolean;
+        url: string;
+        type: "avatar" | "cover";
     }>;
     getUserProfile(userId: string): Promise<{
         interestCategories: {
@@ -80,6 +91,8 @@ export declare class UsersService {
             company: string | null;
             location: string | null;
             bio: string | null;
+            avatarUrl: string | null;
+            coverUrl: string | null;
             userId: string;
         } | null;
         preferences: {
@@ -143,6 +156,8 @@ export declare class UsersService {
                 company: string | null;
                 location: string | null;
                 bio: string | null;
+                avatarUrl: string | null;
+                coverUrl: string | null;
                 userId: string;
             } | null;
             interests: ({

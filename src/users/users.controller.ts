@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Patch,
+  Post,
   Body,
   Param,
   Query,
@@ -37,9 +38,24 @@ export class UsersController {
       company?: string;
       location?: string;
       bio?: string;
+      avatarUrl?: string | null;
+      coverUrl?: string | null;
     },
   ) {
     return this.usersService.updateProfile(userId, body);
+  }
+
+  @Post('users/me/upload')
+  @ApiOperation({ summary: 'Upload avatar or cover image for current user' })
+  async uploadMyImage(
+    @CurrentUser('id') userId: string,
+    @Body()
+    body: {
+      dataUrl: string;
+      type: 'avatar' | 'cover';
+    },
+  ) {
+    return this.usersService.saveUserImage(userId, body.dataUrl, body.type);
   }
 
   @Get('users/me/preferences')

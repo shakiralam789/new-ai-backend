@@ -19,7 +19,7 @@ let ArticlesController = class ArticlesController {
     constructor(articlesService) {
         this.articlesService = articlesService;
     }
-    async findAll(page, limit, status, topic, sourceId, search, lang) {
+    async findAll(page, limit, status, topic, sourceId, search, lang, date) {
         return this.articlesService.findAll({
             page: page ? parseInt(page, 10) : 1,
             limit: limit ? parseInt(limit, 10) : 20,
@@ -28,13 +28,15 @@ let ArticlesController = class ArticlesController {
             sourceId,
             search,
             lang,
+            date,
         });
     }
-    async getFeed(userId, page, limit, lang) {
+    async getFeed(userId, page, limit, lang, date) {
         return this.articlesService.getPersonalizedFeed(userId, {
             page: page ? parseInt(page, 10) : 1,
             limit: limit ? parseInt(limit, 10) : 30,
             lang,
+            date,
         });
     }
     async getSaved(userId, page, limit, lang) {
@@ -79,8 +81,9 @@ __decorate([
     __param(4, Query('sourceId')),
     __param(5, Query('search')),
     __param(6, Query('lang')),
+    __param(7, Query('date')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String, String, String, String, String]),
+    __metadata("design:paramtypes", [String, String, String, String, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "findAll", null);
 __decorate([
@@ -91,8 +94,9 @@ __decorate([
     __param(1, Query('page')),
     __param(2, Query('limit')),
     __param(3, Query('lang')),
+    __param(4, Query('date')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String, String]),
+    __metadata("design:paramtypes", [String, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "getFeed", null);
 __decorate([

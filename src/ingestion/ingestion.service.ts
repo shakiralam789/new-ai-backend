@@ -47,9 +47,13 @@ export class IngestionService implements OnModuleInit {
     // Check if initial ingestion or image backfill is needed
     setTimeout(async () => {
       try {
-        const articleCount = await this.prisma.article.count();
-        if (articleCount === 0) {
-          this.logger.log('No articles in database. Triggering initial dynamic crawl from live RSS feeds...');
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const todayCount = await this.prisma.article.count({
+          where: { publishedAt: { gte: todayStart } },
+        });
+        if (todayCount < 20) {
+          this.logger.log(`Only ${todayCount} articles found for today. Triggering live RSS ingestion...`);
           await this.ingestAllSources();
         } else {
           await this.backfillMissingImages();
@@ -627,6 +631,10 @@ export class IngestionService implements OnModuleInit {
           const cleanText = this.cleanHtml(rawContent);
           const summary = cleanText.length > 280 ? cleanText.slice(0, 280) + '...' : cleanText;
           const pubDate = item.pubDate ? new Date(item.pubDate) : new Date();
+          // Filter out stale archive articles from RSS (only ingest real fresh articles from the current cycle)
+          if (isNaN(pubDate.getTime()) || (Date.now() - pubDate.getTime() > 28 * 60 * 60 * 1000)) {
+            continue;
+          }
 
           // Generate dynamic intelligence dossier
           let analysisData: any = this.generateIntelligenceDossier(title, summary, source.name);

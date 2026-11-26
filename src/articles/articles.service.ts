@@ -12,6 +12,74 @@ export class ArticlesService {
     private readonly aiService: AiService,
   ) {}
 
+  /**
+   * Helper to parse a date filter.
+   * If dateStr is undefined, empty, or 'today'/'current':
+   *   Filters to current calendar date in Bangladesh (Asia/Dhaka, +06:00).
+   * If dateStr is a specific date 'YYYY-MM-DD':
+   *   Filters to that exact calendar date.
+   * If dateStr is 'all':
+   *   No date filter applied.
+   */
+  public async getDateFilter(dateStr?: string): Promise<{ gte: Date; lte: Date; dateStr: string } | null> {
+    if (dateStr === 'all') {
+      return null;
+    }
+
+    let targetDateStr: string;
+
+    if (!dateStr || dateStr === 'today' || dateStr === 'current') {
+      const now = new Date();
+      const bstTime = new Date(now.getTime() + 6 * 60 * 60 * 1000);
+      const y = bstTime.getUTCFullYear();
+      const m = String(bstTime.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(bstTime.getUTCDate()).padStart(2, '0');
+      targetDateStr = `${y}-${m}-${d}`;
+
+      // In PostgreSQL, published_at is timestamp without time zone storing BST local time.
+      const todayStart = new Date(`${targetDateStr}T00:00:00.000Z`);
+      const todayEnd = new Date(`${targetDateStr}T23:59:59.999Z`);
+      const todayCount = await this.prisma.article.count({
+        where: {
+          status: 'PUBLISHED',
+          publishedAt: { gte: todayStart, lte: todayEnd },
+        },
+      });
+
+      // If today has articles, strictly filter to today
+      if (todayCount > 0) {
+        return { gte: todayStart, lte: todayEnd, dateStr: targetDateStr };
+      }
+
+      // If today has 0 articles yet (e.g. past midnight before fresh crawl),
+      // dynamically fallback to the latest available day that has published news
+      const latestArticle = await this.prisma.article.findFirst({
+        where: { status: 'PUBLISHED' },
+        orderBy: { publishedAt: 'desc' },
+        select: { publishedAt: true },
+      });
+
+      if (latestArticle?.publishedAt) {
+        const ly = latestArticle.publishedAt.getUTCFullYear();
+        const lm = String(latestArticle.publishedAt.getUTCMonth() + 1).padStart(2, '0');
+        const ld = String(latestArticle.publishedAt.getUTCDate()).padStart(2, '0');
+        targetDateStr = `${ly}-${lm}-${ld}`;
+      }
+    } else {
+      const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (match) {
+        targetDateStr = dateStr;
+      } else {
+        return null;
+      }
+    }
+
+    const start = new Date(`${targetDateStr}T00:00:00.000Z`);
+    const end = new Date(`${targetDateStr}T23:59:59.999Z`);
+
+    return { gte: start, lte: end, dateStr: targetDateStr };
+  }
+
   async findAll(params: {
     page?: number;
     limit?: number;
@@ -20,6 +88,7 @@ export class ArticlesService {
     sourceId?: string;
     search?: string;
     lang?: string;
+    date?: string;
   }) {
     const page = params.page || 1;
     const limit = Math.min(params.limit || 20, 100);
@@ -43,6 +112,15 @@ export class ArticlesService {
         { summaryBn: { contains: params.search, mode: 'insensitive' } },
         { content: { contains: params.search, mode: 'insensitive' } },
       ];
+    }
+
+    // Date filtering (defaults to current date unless 'all' or explicit past date)
+    const dateFilter = await this.getDateFilter(params.date);
+    if (dateFilter) {
+      where.publishedAt = {
+        gte: dateFilter.gte,
+        lte: dateFilter.lte,
+      };
     }
 
     const [articles, total] = await Promise.all([
@@ -69,13 +147,15 @@ export class ArticlesService {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
+        date: dateFilter ? dateFilter.dateStr : 'all',
+        isCurrentDate: !params.date || params.date === 'today' || params.date === 'current',
       },
     };
   }
 
   async getPersonalizedFeed(
     userId: string,
-    params: { page?: number; limit?: number; lang?: string },
+    params: { page?: number; limit?: number; lang?: string; date?: string },
   ) {
     const page = params.page || 1;
     const limit = Math.min(params.limit || 30, 100);
@@ -92,6 +172,15 @@ export class ArticlesService {
     const where: Record<string, unknown> = {
       status: 'PUBLISHED',
     };
+
+    // Date filtering
+    const dateFilter = await this.getDateFilter(params.date);
+    if (dateFilter) {
+      where.publishedAt = {
+        gte: dateFilter.gte,
+        lte: dateFilter.lte,
+      };
+    }
 
     // If user has defined interests, bring articles that match those topics
     if (userInterestSlugs.length > 0) {
@@ -121,20 +210,31 @@ export class ArticlesService {
     if (articles.length < limit && userInterestSlugs.length > 0) {
       const existingIds = articles.map((a) => a.id);
       const remaining = limit - articles.length;
-      const fallbackArticles = await this.prisma.article.findMany({
-        where: {
-          status: 'PUBLISHED',
-          id: { notIn: existingIds },
-        },
-        take: remaining,
-        orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
-        include: {
-          source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-          topics: { select: { topic: true, confidence: true } },
-          analyses: true,
-        },
-      });
+      const fallbackWhere: Record<string, unknown> = {
+        status: 'PUBLISHED',
+        id: { notIn: existingIds },
+      };
+      if (dateFilter) {
+        fallbackWhere.publishedAt = {
+          gte: dateFilter.gte,
+          lte: dateFilter.lte,
+        };
+      }
+      const [fallbackArticles, fallbackCount] = await Promise.all([
+        this.prisma.article.findMany({
+          where: fallbackWhere,
+          take: remaining,
+          orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
+          include: {
+            source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+            topics: { select: { topic: true, confidence: true } },
+            analyses: true,
+          },
+        }),
+        this.prisma.article.count({ where: fallbackWhere }),
+      ]);
       articles = [...articles, ...fallbackArticles];
+      total = total + fallbackCount;
     }
 
     // Attach AI personalization metadata
@@ -164,6 +264,8 @@ export class ArticlesService {
         limit,
         totalPages: Math.ceil(total / limit),
         userInterests: userInterestSlugs,
+        date: dateFilter ? dateFilter.dateStr : 'all',
+        isCurrentDate: !params.date || params.date === 'today' || params.date === 'current',
       },
     };
   }
