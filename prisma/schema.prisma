@@ -106,6 +106,24 @@ model InterestCategory {
   @@map("interest_categories")
 }
 
+enum ProfessionStatus {
+  APPROVED
+  PENDING
+  REJECTED
+}
+
+model Profession {
+  id          String           @id @default(uuid())
+  title       String           @unique
+  category    String           @default("General / Other")
+  status      ProfessionStatus @default(PENDING)
+  submittedBy String?          @map("submitted_by") // userId of the user who typed custom role
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  @@map("professions")
+}
+
 model UserInterest {
   id         String   @id @default(uuid())
   userId     String   @map("user_id")

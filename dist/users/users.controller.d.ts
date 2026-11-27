@@ -19,8 +19,8 @@ export declare class UsersController {
         onboardingDone: boolean;
         createdAt: Date;
         profile: {
-            id: string;
             profession: string | null;
+            id: string;
             industry: string | null;
             company: string | null;
             location: string | null;
@@ -71,8 +71,8 @@ export declare class UsersController {
         avatarUrl?: string | null;
         coverUrl?: string | null;
     }): Promise<{
-        id: string;
         profession: string | null;
+        id: string;
         industry: string | null;
         company: string | null;
         location: string | null;
@@ -127,8 +127,8 @@ export declare class UsersController {
         onboardingDone: boolean;
         createdAt: Date;
         profile: {
-            id: string;
             profession: string | null;
+            id: string;
             industry: string | null;
             company: string | null;
             location: string | null;
@@ -187,8 +187,8 @@ export declare class UsersController {
             createdAt: Date;
             updatedAt: Date;
             profile: {
-                id: string;
                 profession: string | null;
+                id: string;
                 industry: string | null;
                 company: string | null;
                 location: string | null;
@@ -237,8 +237,8 @@ export declare class UsersController {
         onboardingDone: boolean;
         createdAt: Date;
         profile: {
-            id: string;
             profession: string | null;
+            id: string;
             industry: string | null;
             company: string | null;
             location: string | null;

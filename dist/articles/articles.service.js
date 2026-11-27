@@ -785,12 +785,22 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         const titleToUse = isBn ? (article.titleBn || article.title) : (article.titleEn || article.title);
         const summaryToUse = isBn ? (article.summaryBn || article.summary) : (article.summaryEn || article.summary);
         const contentToUse = isBn ? article.content : (article.contentEn || article.content);
+        let userProfession = undefined;
+        if (userId) {
+            const userProfile = await this.prisma.userProfile.findUnique({
+                where: { userId },
+                select: { profession: true },
+            });
+            if (userProfile?.profession) {
+                userProfession = userProfile.profession;
+            }
+        }
         const reply = await this.aiService.chatWithArticle({
             title: titleToUse,
             summary: summaryToUse,
             content: contentToUse,
             sourceName: article.source?.name,
-        }, message, history, lang, userId);
+        }, message, history, lang, userId, userProfession);
         return { reply };
     }
 };

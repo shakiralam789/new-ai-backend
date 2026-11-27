@@ -34,8 +34,8 @@ export declare class UsersService {
         userId: string;
     }>;
     getProfile(userId: string): Promise<{
-        id: string;
         profession: string | null;
+        id: string;
         industry: string | null;
         company: string | null;
         location: string | null;
@@ -54,8 +54,8 @@ export declare class UsersService {
         avatarUrl?: string | null;
         coverUrl?: string | null;
     }>): Promise<{
-        id: string;
         profession: string | null;
+        id: string;
         industry: string | null;
         company: string | null;
         location: string | null;
@@ -85,8 +85,8 @@ export declare class UsersService {
         onboardingDone: boolean;
         createdAt: Date;
         profile: {
-            id: string;
             profession: string | null;
+            id: string;
             industry: string | null;
             company: string | null;
             location: string | null;
@@ -150,8 +150,8 @@ export declare class UsersService {
             createdAt: Date;
             updatedAt: Date;
             profile: {
-                id: string;
                 profession: string | null;
+                id: string;
                 industry: string | null;
                 company: string | null;
                 location: string | null;

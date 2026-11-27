@@ -975,6 +975,17 @@ export class ArticlesService {
     const summaryToUse = isBn ? (article.summaryBn || article.summary) : (article.summaryEn || article.summary);
     const contentToUse = isBn ? article.content : (article.contentEn || article.content);
 
+    let userProfession: string | undefined = undefined;
+    if (userId) {
+      const userProfile = await this.prisma.userProfile.findUnique({
+        where: { userId },
+        select: { profession: true },
+      });
+      if (userProfile?.profession) {
+        userProfession = userProfile.profession;
+      }
+    }
+
     const reply = await this.aiService.chatWithArticle(
       {
         title: titleToUse,
@@ -986,6 +997,7 @@ export class ArticlesService {
       history,
       lang,
       userId,
+      userProfession,
     );
 
     return { reply };

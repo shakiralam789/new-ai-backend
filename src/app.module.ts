@@ -11,6 +11,7 @@ import { IngestionModule } from './ingestion/ingestion.module.js';
 import { IndicatorsModule } from './indicators/indicators.module.js';
 import { AiCacheModule } from './ai-cache/ai-cache.module.js';
 import { AiModule } from './ai/ai.module.js';
+import { ProfessionsModule } from './professions/professions.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { RolesGuard } from './auth/roles.guard.js';
 
@@ -27,6 +28,7 @@ import { RolesGuard } from './auth/roles.guard.js';
     IngestionModule,
     IndicatorsModule,
     AiModule,
+    ProfessionsModule,
   ],
   providers: [
     {

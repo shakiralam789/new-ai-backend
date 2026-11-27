@@ -884,6 +884,7 @@ Strictly output a valid JSON object matching this schema:
     history: Array<{ role: 'user' | 'assistant'; content: string }> = [],
     lang = 'en',
     userId?: string | null,
+    userProfession?: string | null,
   ): Promise<string> {
     if (!this.genAI) {
       return lang === 'bn'
@@ -896,7 +897,7 @@ Strictly output a valid JSON object matching this schema:
 
     // Check shared cache for normalized questions (especially initial or common inquiries)
     // Only cache when history is empty or short (standard Q&A) to safely share general answers across users
-    const isShareable = history.length <= 1;
+    const isShareable = history.length <= 1 && !userProfession;
     const cacheKey = isShareable
       ? this.cache.generateKey('article-chat', {
           targetLang: lang,
@@ -910,12 +911,16 @@ Strictly output a valid JSON object matching this schema:
       : null;
 
     const executeChat = async (): Promise<string> => {
+      const professionContext = userProfession
+        ? `\nReader Profile Context: The reader is a "${userProfession}". When they inquire about operational impact, career takeaways, or future outlook, tailor your strategic analysis to how this development specifically affects their professional domain, regulatory environment, and industry peers.`
+        : '';
+
       const prompt = `You are "Radar AI" (রাডার এআই), an elite strategic intelligence analyst and conversational assistant for the Bangladesh Intelligence Radar platform.
 The user is reading this specific news dispatch and is asking you questions about it:
 Headline: "${article.title}"
 Source: "${article.sourceName || 'Verified Source'}"
 Full Report / Background:
-${(article.content || article.summary || article.title).slice(0, 4500)}
+${(article.content || article.summary || article.title).slice(0, 4500)}${professionContext}
 
 Previous conversation history:
 ${history.slice(-6).map((m) => `${m.role === 'user' ? 'User' : 'Radar AI'}: ${m.content}`).join('\n')}
@@ -925,7 +930,7 @@ User's Latest Question:
 
 Guidelines:
 1. Answer the question directly, accurately, and insightfully based on the facts and context of the news report.
-2. If the user asks about future scenarios, economic effects, or career/business takeaways, provide grounded strategic intelligence.
+2. If the user asks about future scenarios, economic effects, or career/business takeaways, provide grounded strategic intelligence tailored to their field.
 3. Keep the tone professional, objective, analytical, and engaging. Keep responses concise (1 to 3 well-crafted paragraphs or formatted bullet points).
 4. Strictly answer in ${targetLang}.
 5. Do NOT mention Google, Gemini, OpenAI, or other model names. Identify yourself solely as Radar AI if asked.

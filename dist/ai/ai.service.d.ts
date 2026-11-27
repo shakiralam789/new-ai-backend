@@ -113,5 +113,5 @@ export declare class AiService {
     }, userMessage: string, history?: Array<{
         role: 'user' | 'assistant';
         content: string;
-    }>, lang?: string, userId?: string | null): Promise<string>;
+    }>, lang?: string, userId?: string | null, userProfession?: string | null): Promise<string>;
 }

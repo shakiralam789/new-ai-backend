@@ -35,8 +35,8 @@ export declare class AuthService {
             onboardingDone: boolean;
             createdAt: Date;
             profile: {
-                id: string;
                 profession: string | null;
+                id: string;
                 industry: string | null;
                 company: string | null;
                 location: string | null;
@@ -64,8 +64,8 @@ export declare class AuthService {
         onboardingDone: boolean;
         createdAt: Date;
         profile: {
-            id: string;
             profession: string | null;
+            id: string;
             industry: string | null;
             company: string | null;
             location: string | null;
