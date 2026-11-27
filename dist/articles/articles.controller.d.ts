@@ -116,18 +116,6 @@ export declare class ArticlesController {
     }>;
     translateArticle(id: string, targetLang?: string, userId?: string): Promise<{
         titleBn: string;
-        summaryBn: string;
-        contentBn: string;
-        dossierBn?: {
-            whatHappened?: string;
-            whyItHappened?: string;
-            bdImplications?: string;
-            careerBusinessImpact?: string;
-            whatHappensNext?: string;
-            indicatorsToWatch?: string[];
-        };
-    } | {
-        titleBn: string;
         summaryBn: string | null;
         contentBn: any;
         title: string;
@@ -141,6 +129,25 @@ export declare class ArticlesController {
             whatHappensNext: string;
             indicatorsToWatch: string[];
         } | undefined;
+        titleEn?: undefined;
+        summaryEn?: undefined;
+        contentEn?: undefined;
+        dossierEn?: undefined;
+    } | {
+        title: string;
+        summary: string;
+        content: string;
+        titleBn: string;
+        summaryBn: string;
+        contentBn: string;
+        dossierBn?: {
+            whatHappened?: string;
+            whyItHappened?: string;
+            bdImplications?: string;
+            careerBusinessImpact?: string;
+            whatHappensNext?: string;
+            indicatorsToWatch?: string[];
+        };
         titleEn?: undefined;
         summaryEn?: undefined;
         contentEn?: undefined;

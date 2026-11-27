@@ -29,6 +29,28 @@ export class AiService {
     'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
   ];
+  private geminiQuotaExhaustedUntil: number = 0;
+
+  private handleGeminiError(modelName: string, err: any, operation: string) {
+    const msg = String(err?.message || err);
+    if (
+      msg.includes('429') ||
+      msg.includes('quota') ||
+      msg.includes('ResourceExhausted') ||
+      msg.includes('limit exceeded')
+    ) {
+      this.geminiQuotaExhaustedUntil = Date.now() + 15 * 60 * 1000; // Cooldown 15 minutes
+      this.logger.warn(
+        `⚠️ [AI Quota Exceeded] ${modelName} during ${operation}. Circuit breaker engaged for 15 mins. Switching immediately to fallback engine.`,
+      );
+    } else {
+      this.logger.warn(`AI model ${modelName} error during ${operation}: ${msg}. Trying next...`);
+    }
+  }
+
+  private isGeminiAvailable(): boolean {
+    return Boolean(this.genAI) && Date.now() > this.geminiQuotaExhaustedUntil;
+  }
 
   constructor(
     private readonly config: ConfigService,
@@ -307,6 +329,103 @@ Requirements:
   /**
    * Translates an article (title, summary, full content, and 6-question dossier) into fluent Bengali.
    */
+  /**
+   * Fast, reliable multi-provider fallback translation (Google Web GTX / Google Dict / MyMemory).
+   * Runs whenever Gemini quota is exhausted, Gemini is unavailable, or Gemini calls fail.
+   */
+  async fallbackTranslate(text: string, targetLang: 'bn' | 'en' = 'bn'): Promise<string> {
+    if (!text || !text.trim()) return '';
+    const isTargetBn = targetLang === 'bn';
+    if (isTargetBn && /[\u0980-\u09FF]/.test(text) && !/[a-zA-Z]{5,}/.test(text)) {
+      return text;
+    }
+    if (!isTargetBn && !/[\u0980-\u09FF]/.test(text)) {
+      return text;
+    }
+
+    // Split text into paragraphs or sentences (max 1000 chars per chunk)
+    const chunks: string[] = [];
+    const maxChunk = 1000;
+    let remaining = text;
+    while (remaining.length > 0) {
+      if (remaining.length <= maxChunk) {
+        chunks.push(remaining);
+        break;
+      }
+      let idx = remaining.lastIndexOf('\n\n', maxChunk);
+      if (idx === -1 || idx < 200) idx = remaining.lastIndexOf('\n', maxChunk);
+      if (idx === -1 || idx < 200) idx = remaining.lastIndexOf('. ', maxChunk);
+      if (idx === -1 || idx < 200) idx = maxChunk;
+      chunks.push(remaining.slice(0, idx));
+      remaining = remaining.slice(idx).trimStart();
+    }
+
+    const translateChunk = async (chunk: string): Promise<string> => {
+      // Tier 1: Google Web GTX
+      try {
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${targetLang}&dt=t&q=${encodeURIComponent(chunk)}`;
+        const res = await fetch(url, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Accept: '*/*',
+          },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && Array.isArray(data[0])) {
+            const translated = data[0]
+              .map((s: any) => (Array.isArray(s) && typeof s[0] === 'string' ? s[0] : ''))
+              .join('');
+            if (translated && (isTargetBn ? /[\u0980-\u09FF]/.test(translated) : true)) {
+              return translated;
+            }
+          }
+        }
+      } catch {}
+
+      // Tier 2: Google Dict endpoint
+      try {
+        const dictUrl = `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${targetLang}&q=${encodeURIComponent(chunk)}`;
+        const res = await fetch(dictUrl, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const translated = Array.isArray(data) ? data.join('') : typeof data === 'string' ? data : '';
+          if (translated && (isTargetBn ? /[\u0980-\u09FF]/.test(translated) : true)) {
+            return translated;
+          }
+        }
+      } catch {}
+
+      // Tier 3: MyMemory API
+      try {
+        const langPair = isTargetBn ? 'en|bn' : 'bn|en';
+        const mmUrl = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(chunk.slice(0, 500))}&langpair=${langPair}`;
+        const res = await fetch(mmUrl);
+        if (res.ok) {
+          const data = await res.json();
+          const translated = data?.responseData?.translatedText;
+          if (translated && (isTargetBn ? /[\u0980-\u09FF]/.test(translated) : true)) {
+            return translated;
+          }
+        }
+      } catch {}
+
+      return chunk;
+    };
+
+    const translatedParts = await Promise.all(chunks.map(translateChunk));
+    return translatedParts.join('\n\n').trim();
+  }
+
+  /**
+   * Translates an article (title, summary, full content, and 6-question dossier) into Bengali.
+   */
   async translateArticleToBangla(article: {
     title: string;
     summary?: string | null;
@@ -332,11 +451,9 @@ Requirements:
       indicatorsToWatch?: string[];
     };
   } | null> {
-    if (!this.genAI) return null;
-
     const cacheKey = this.cache.generateKey('article-translation-bn', {
       targetLang: 'bn',
-      version: 'v2',
+      version: 'v3',
       sourceContent: {
         title: article.title,
         summary: article.summary,
@@ -348,7 +465,8 @@ Requirements:
     return this.cache.getOrSet(
       cacheKey,
       async () => {
-        const prompt = `You are a professional senior bilingual news journalist and translator.
+        if (this.genAI) {
+          const prompt = `You are a professional senior bilingual news journalist and translator.
 Translate the following news dispatch and 6-question strategic briefing into fluent, natural, publication-grade Bengali (বাংলা).
 
 Title: "${article.title}"
@@ -377,35 +495,81 @@ CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than
   }
 }`;
 
-        const promptLength = prompt.length;
-        for (const modelName of this.candidateModels) {
-          try {
-            const model = this.genAI!.getGenerativeModel({
-              model: modelName,
-              generationConfig: {
-                responseMimeType: 'application/json',
-                temperature: 0.25,
-                maxOutputTokens: 3500,
-              },
-            });
+          if (this.isGeminiAvailable()) {
+            for (const modelName of this.candidateModels) {
+              if (!this.isGeminiAvailable()) break;
+              try {
+                const model = this.genAI!.getGenerativeModel({
+                  model: modelName,
+                  generationConfig: {
+                    responseMimeType: 'application/json',
+                    temperature: 0.25,
+                    maxOutputTokens: 3500,
+                  },
+                });
 
-            const result = await model.generateContent(prompt);
-            const text = result.response.text();
-            const parsed = JSON.parse(text);
-            if (parsed.titleBn) {
-              this.logger.log(`✅ [AI Engine] Translated article to Bangla: "${parsed.titleBn.slice(0, 40)}..."`);
-              return {
-                titleBn: parsed.titleBn,
-                summaryBn: parsed.summaryBn || parsed.titleBn,
-                contentBn: parsed.contentBn || parsed.summaryBn,
-                dossierBn: parsed.dossierBn,
-              };
+                const result = await model.generateContent(prompt);
+                const text = result.response.text();
+                const parsed = JSON.parse(text);
+                if (parsed.titleBn && /[\u0980-\u09FF]/.test(parsed.titleBn)) {
+                  this.logger.log(`✅ [AI Engine] Translated article to Bangla: "${parsed.titleBn.slice(0, 40)}..."`);
+                  return {
+                    titleBn: parsed.titleBn,
+                    summaryBn: parsed.summaryBn || parsed.titleBn,
+                    contentBn: parsed.contentBn || parsed.summaryBn,
+                    dossierBn: parsed.dossierBn,
+                  };
+                }
+              } catch (err: any) {
+                this.handleGeminiError(modelName, err, 'article translation to Bangla');
+              }
             }
-          } catch (err: any) {
-            this.logger.warn(`AI model ${modelName} error during translation: ${err.message}. Trying next...`);
           }
         }
-        return null;
+
+        // Fast & resilient fallback translation if Gemini fails or quota is exhausted
+        this.logger.log(`🔄 Using resilient fallback translation engine for article to Bangla: "${article.title.slice(0, 50)}"`);
+        const [titleBn, summaryBn, contentBn] = await Promise.all([
+          this.fallbackTranslate(article.title, 'bn'),
+          article.summary ? this.fallbackTranslate(article.summary, 'bn') : Promise.resolve(''),
+          article.content ? this.fallbackTranslate(article.content, 'bn') : Promise.resolve(''),
+        ]);
+
+        let dossierBn = undefined;
+        if (article.dossier) {
+          const d = article.dossier;
+          const [whatHappened, whyItHappened, bdImplications, careerBusinessImpact, whatHappensNext] =
+            await Promise.all([
+              d.whatHappened ? this.fallbackTranslate(d.whatHappened, 'bn') : Promise.resolve(undefined),
+              d.whyItHappened ? this.fallbackTranslate(d.whyItHappened, 'bn') : Promise.resolve(undefined),
+              d.bdImplications ? this.fallbackTranslate(d.bdImplications, 'bn') : Promise.resolve(undefined),
+              d.careerBusinessImpact ? this.fallbackTranslate(d.careerBusinessImpact, 'bn') : Promise.resolve(undefined),
+              d.whatHappensNext ? this.fallbackTranslate(d.whatHappensNext, 'bn') : Promise.resolve(undefined),
+            ]);
+
+          let indicatorsToWatch = undefined;
+          if (d.indicatorsToWatch && d.indicatorsToWatch.length > 0) {
+            indicatorsToWatch = await Promise.all(
+              d.indicatorsToWatch.map((item) => this.fallbackTranslate(item, 'bn')),
+            );
+          }
+
+          dossierBn = {
+            whatHappened,
+            whyItHappened,
+            bdImplications,
+            careerBusinessImpact,
+            whatHappensNext,
+            indicatorsToWatch,
+          };
+        }
+
+        return {
+          titleBn: titleBn || article.title,
+          summaryBn: summaryBn || titleBn || article.summary || '',
+          contentBn: contentBn || summaryBn || titleBn || article.content || '',
+          dossierBn,
+        };
       },
       {
         ttlSeconds: 86400 * 30,
@@ -425,7 +589,7 @@ CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than
           });
         },
         onMiss: (aiDurationMs, res) => {
-          const inputTokens = Math.ceil(prompt.length / 4);
+          const inputTokens = Math.ceil(article.title.length / 4);
           const outputTokens = Math.ceil(650 / 4);
           this.usage.recordRequest({
             model: 'gemini-3.1-flash-lite',
@@ -473,11 +637,9 @@ CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than
       indicatorsToWatch?: string[];
     };
   } | null> {
-    if (!this.genAI) return null;
-
     const cacheKey = this.cache.generateKey('article-translation-en', {
       targetLang: 'en',
-      version: 'v2',
+      version: 'v3',
       sourceContent: {
         title: article.title,
         summary: article.summary,
@@ -489,7 +651,8 @@ CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than
     return this.cache.getOrSet(
       cacheKey,
       async () => {
-        const prompt = `You are a professional senior bilingual news journalist and translator.
+        if (this.isGeminiAvailable()) {
+          const prompt = `You are a professional senior bilingual news journalist and translator.
 Translate the following Bengali news dispatch and 6-question strategic briefing into fluent, natural, publication-grade English.
 
 Title: "${article.title}"
@@ -518,35 +681,79 @@ CRITICAL FOR CONTENT: If the original content is brief or truncated, EXPAND it i
   }
 }`;
 
-        const promptLength = prompt.length;
-        for (const modelName of this.candidateModels) {
-          try {
-            const model = this.genAI!.getGenerativeModel({
-              model: modelName,
-              generationConfig: {
-                responseMimeType: 'application/json',
-                temperature: 0.25,
-                maxOutputTokens: 3500,
-              },
-            });
+          for (const modelName of this.candidateModels) {
+            if (!this.isGeminiAvailable()) break;
+            try {
+              const model = this.genAI!.getGenerativeModel({
+                model: modelName,
+                generationConfig: {
+                  responseMimeType: 'application/json',
+                  temperature: 0.25,
+                  maxOutputTokens: 3500,
+                },
+              });
 
-            const result = await model.generateContent(prompt);
-            const text = result.response.text();
-            const parsed = JSON.parse(text);
-            if (parsed.titleEn) {
-              this.logger.log(`✅ [AI Engine] Translated article to English: "${parsed.titleEn.slice(0, 40)}..."`);
-              return {
-                titleEn: parsed.titleEn,
-                summaryEn: parsed.summaryEn || parsed.titleEn,
-                contentEn: parsed.contentEn || parsed.summaryEn,
-                dossierEn: parsed.dossierEn,
-              };
+              const result = await model.generateContent(prompt);
+              const text = result.response.text();
+              const parsed = JSON.parse(text);
+              if (parsed.titleEn && (!/[\u0980-\u09FF]/.test(parsed.titleEn) || parsed.titleEn.length > 5)) {
+                this.logger.log(`✅ [AI Engine] Translated article to English: "${parsed.titleEn.slice(0, 40)}..."`);
+                return {
+                  titleEn: parsed.titleEn,
+                  summaryEn: parsed.summaryEn || parsed.titleEn,
+                  contentEn: parsed.contentEn || parsed.summaryEn,
+                  dossierEn: parsed.dossierEn,
+                };
+              }
+            } catch (err: any) {
+              this.handleGeminiError(modelName, err, 'English article translation');
             }
-          } catch (err: any) {
-            this.logger.warn(`AI model ${modelName} error during English translation: ${err.message}. Trying next...`);
           }
         }
-        return null;
+
+        // Fast & resilient fallback translation if Gemini fails or quota is exhausted
+        this.logger.log(`🔄 Using resilient fallback translation engine for article to English: "${article.title.slice(0, 50)}"`);
+        const [titleEn, summaryEn, contentEn] = await Promise.all([
+          this.fallbackTranslate(article.title, 'en'),
+          article.summary ? this.fallbackTranslate(article.summary, 'en') : Promise.resolve(''),
+          article.content ? this.fallbackTranslate(article.content, 'en') : Promise.resolve(''),
+        ]);
+
+        let dossierEn = undefined;
+        if (article.dossier) {
+          const d = article.dossier;
+          const [whatHappened, whyItHappened, bdImplications, careerBusinessImpact, whatHappensNext] =
+            await Promise.all([
+              d.whatHappened ? this.fallbackTranslate(d.whatHappened, 'en') : Promise.resolve(undefined),
+              d.whyItHappened ? this.fallbackTranslate(d.whyItHappened, 'en') : Promise.resolve(undefined),
+              d.bdImplications ? this.fallbackTranslate(d.bdImplications, 'en') : Promise.resolve(undefined),
+              d.careerBusinessImpact ? this.fallbackTranslate(d.careerBusinessImpact, 'en') : Promise.resolve(undefined),
+              d.whatHappensNext ? this.fallbackTranslate(d.whatHappensNext, 'en') : Promise.resolve(undefined),
+            ]);
+
+          let indicatorsToWatch = undefined;
+          if (d.indicatorsToWatch && d.indicatorsToWatch.length > 0) {
+            indicatorsToWatch = await Promise.all(
+              d.indicatorsToWatch.map((item) => this.fallbackTranslate(item, 'en')),
+            );
+          }
+
+          dossierEn = {
+            whatHappened,
+            whyItHappened,
+            bdImplications,
+            careerBusinessImpact,
+            whatHappensNext,
+            indicatorsToWatch,
+          };
+        }
+
+        return {
+          titleEn: titleEn || article.title,
+          summaryEn: summaryEn || titleEn || article.summary || '',
+          contentEn: contentEn || summaryEn || titleEn || article.content || '',
+          dossierEn,
+        };
       },
       {
         ttlSeconds: 86400 * 30,
@@ -566,8 +773,8 @@ CRITICAL FOR CONTENT: If the original content is brief or truncated, EXPAND it i
           });
         },
         onMiss: (aiDurationMs, res) => {
-          const inputTokens = Math.ceil(prompt.length / 4);
-          const outputTokens = Math.ceil(((res?.contentEn?.length || 500) + 200) / 4);
+          const inputTokens = Math.ceil(article.title.length / 4);
+          const outputTokens = Math.ceil(650 / 4);
           this.usage.recordRequest({
             model: 'gemini-3.1-flash-lite',
             operation: 'article-translation-en',
@@ -592,9 +799,10 @@ CRITICAL FOR CONTENT: If the original content is brief or truncated, EXPAND it i
   async batchTranslateHeadlinesToEnglish(
     articles: { id: string; title: string; summary?: string | null }[],
   ): Promise<{ id: string; titleEn: string; summaryEn?: string }[]> {
-    if (!this.genAI || articles.length === 0) return [];
+    if (articles.length === 0) return [];
 
-    const prompt = `You are a professional bilingual news translator.
+    if (this.isGeminiAvailable()) {
+      const prompt = `You are a professional bilingual news translator.
 Translate the following Bengali news headlines and summaries into crisp, fluent, publication-grade English.
 
 Input Articles:
@@ -612,46 +820,71 @@ Instructions:
   }
 ]`;
 
-    for (const modelName of this.candidateModels) {
-      try {
-        const model = this.genAI.getGenerativeModel({
-          model: modelName,
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2,
-            maxOutputTokens: 6000,
-          },
-        });
-
-        const startMs = Date.now();
-        const result = await model.generateContent(prompt);
-        const text = result.response.text();
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const latency = Date.now() - startMs;
-          const inputTokens = Math.ceil(prompt.length / 4);
-          const outputTokens = Math.ceil(text.length / 4);
-          this.usage.recordRequest({
+      for (const modelName of this.candidateModels) {
+        if (!this.isGeminiAvailable()) break;
+        try {
+          const model = this.genAI!.getGenerativeModel({
             model: modelName,
-            operation: 'batch-translate-en',
-            callingModule: 'ai.service',
-            status: 'SUCCESS',
-            inputTokens,
-            outputTokens,
-            totalTokens: inputTokens + outputTokens,
-            responseTimeMs: latency,
-            cacheStatus: 'MISS',
-            actualApiCalled: true,
-            metadata: { count: parsed.length },
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.2,
+              maxOutputTokens: 6000,
+            },
           });
-          this.logger.log(`✅ [AI Engine] Batch translated ${parsed.length} headlines to English.`);
-          return parsed;
+
+          const startMs = Date.now();
+          const result = await model.generateContent(prompt);
+          const text = result.response.text();
+          const parsed = JSON.parse(text);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const valid = parsed.filter(
+              (p) => p && p.titleEn && (!/[\u0980-\u09FF]/.test(p.titleEn) || p.titleEn.length > 5),
+            );
+            if (valid.length > 0) {
+              const latency = Date.now() - startMs;
+              const inputTokens = Math.ceil(prompt.length / 4);
+              const outputTokens = Math.ceil(text.length / 4);
+              this.usage.recordRequest({
+                model: modelName,
+                operation: 'batch-translate-en',
+                callingModule: 'ai.service',
+                status: 'SUCCESS',
+                inputTokens,
+                outputTokens,
+                totalTokens: inputTokens + outputTokens,
+                responseTimeMs: latency,
+                cacheStatus: 'MISS',
+                actualApiCalled: true,
+                metadata: { count: valid.length },
+              });
+              this.logger.log(`✅ [AI Engine] Batch translated ${valid.length} headlines to English.`);
+              return valid;
+            }
+          }
+        } catch (err: any) {
+          this.handleGeminiError(modelName, err, 'batch English translation');
         }
-      } catch (err: any) {
-        this.logger.warn(`AI model ${modelName} error during batch translation: ${err.message}. Trying next...`);
       }
     }
-    return [];
+
+    // High-speed resilient fallback batch translator
+    this.logger.log(`🔄 Using fallback batch translator for ${articles.length} headlines to English`);
+    const results = await Promise.all(
+      articles.map(async (a) => {
+        try {
+          const titleEn = await this.fallbackTranslate(a.title, 'en');
+          const summaryEn = a.summary ? await this.fallbackTranslate(a.summary, 'en') : undefined;
+          return { id: a.id, titleEn, summaryEn };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const valid: { id: string; titleEn: string; summaryEn?: string }[] = [];
+    for (const r of results) {
+      if (r && r.titleEn) valid.push(r);
+    }
+    return valid;
   }
 
   /**
@@ -660,9 +893,10 @@ Instructions:
   async batchTranslateHeadlinesToBangla(
     articles: { id: string; title: string; summary?: string | null }[],
   ): Promise<{ id: string; titleBn: string; summaryBn?: string }[]> {
-    if (!this.genAI || articles.length === 0) return [];
+    if (articles.length === 0) return [];
 
-    const prompt = `You are a professional bilingual news translator.
+    if (this.isGeminiAvailable()) {
+      const prompt = `You are a professional bilingual news translator.
 Translate the following English news headlines and summaries into crisp, fluent, publication-grade Bengali (বাংলা).
 
 Input Articles:
@@ -680,46 +914,73 @@ Instructions:
   }
 ]`;
 
-    for (const modelName of this.candidateModels) {
-      try {
-        const model = this.genAI.getGenerativeModel({
-          model: modelName,
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.2,
-            maxOutputTokens: 6000,
-          },
-        });
-
-        const startMs = Date.now();
-        const result = await model.generateContent(prompt);
-        const text = result.response.text();
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          const latency = Date.now() - startMs;
-          const inputTokens = Math.ceil(prompt.length / 4);
-          const outputTokens = Math.ceil(text.length / 4);
-          this.usage.recordRequest({
+      for (const modelName of this.candidateModels) {
+        if (!this.isGeminiAvailable()) break;
+        try {
+          const model = this.genAI!.getGenerativeModel({
             model: modelName,
-            operation: 'batch-translate-bn',
-            callingModule: 'ai.service',
-            status: 'SUCCESS',
-            inputTokens,
-            outputTokens,
-            totalTokens: inputTokens + outputTokens,
-            responseTimeMs: latency,
-            cacheStatus: 'MISS',
-            actualApiCalled: true,
-            metadata: { count: parsed.length },
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.2,
+              maxOutputTokens: 6000,
+            },
           });
-          this.logger.log(`✅ [AI Engine] Batch translated ${parsed.length} headlines to Bangla.`);
-          return parsed;
+
+          const startMs = Date.now();
+          const result = await model.generateContent(prompt);
+          const text = result.response.text();
+          const parsed = JSON.parse(text);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const valid = parsed.filter((p) => p && p.titleBn && /[\u0980-\u09FF]/.test(p.titleBn));
+            if (valid.length > 0) {
+              const latency = Date.now() - startMs;
+              const inputTokens = Math.ceil(prompt.length / 4);
+              const outputTokens = Math.ceil(text.length / 4);
+              this.usage.recordRequest({
+                model: modelName,
+                operation: 'batch-translate-bn',
+                callingModule: 'ai.service',
+                status: 'SUCCESS',
+                inputTokens,
+                outputTokens,
+                totalTokens: inputTokens + outputTokens,
+                responseTimeMs: latency,
+                cacheStatus: 'MISS',
+                actualApiCalled: true,
+                metadata: { count: valid.length },
+              });
+              this.logger.log(`✅ [AI Engine] Batch translated ${valid.length} headlines to Bangla.`);
+              return valid;
+            }
+          }
+        } catch (err: any) {
+          this.handleGeminiError(modelName, err, 'batch Bangla translation');
         }
-      } catch (err: any) {
-        this.logger.warn(`AI model ${modelName} error during batch Bangla translation: ${err.message}. Trying next...`);
       }
     }
-    return [];
+
+    // High-speed resilient fallback batch translator
+    this.logger.log(`🔄 Using fallback batch translator for ${articles.length} headlines to Bangla`);
+    const results = await Promise.all(
+      articles.map(async (a) => {
+        try {
+          const titleBn = await this.fallbackTranslate(a.title, 'bn');
+          // Only accept if titleBn actually contains Bengali characters
+          if (!/[\u0980-\u09FF]/.test(titleBn)) {
+            return null;
+          }
+          const summaryBn = a.summary ? await this.fallbackTranslate(a.summary, 'bn') : undefined;
+          return { id: a.id, titleBn, summaryBn };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    const valid: { id: string; titleBn: string; summaryBn?: string }[] = [];
+    for (const r of results) {
+      if (r && r.titleBn) valid.push(r);
+    }
+    return valid;
   }
 
   /**

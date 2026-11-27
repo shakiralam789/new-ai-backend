@@ -273,7 +273,7 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                             : undefined,
                     };
                 }
-                if (article.titleBn && article.contentBn && /[\u0980-\u09FF]/.test(article.contentBn)) {
+                if (article.titleBn && /[\u0980-\u09FF]/.test(article.titleBn) && article.contentBn && /[\u0980-\u09FF]/.test(article.contentBn)) {
                     this.aiService['usage']?.recordRequest({
                         model: 'gemini-3.1-flash-lite',
                         operation: 'article-translation-bn',
@@ -318,12 +318,12 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                     }
                     : null;
                 const translation = await this.aiService.translateArticleToBangla({
-                    title: article.titleBn || article.title,
-                    summary: article.summaryBn || article.summary,
+                    title: (article.titleBn && /[\u0980-\u09FF]/.test(article.titleBn)) ? article.titleBn : article.title,
+                    summary: (article.summaryBn && /[\u0980-\u09FF]/.test(article.summaryBn)) ? article.summaryBn : article.summary,
                     content: article.content,
                     dossier: dossierInput,
                 });
-                if (translation) {
+                if (translation && translation.titleBn && /[\u0980-\u09FF]/.test(translation.titleBn)) {
                     const updateData = {
                         titleBn: translation.titleBn,
                         summaryBn: translation.summaryBn,
@@ -353,7 +353,12 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                         })
                             .catch((err) => this.logger.warn(`Failed to update analysis in Bangla: ${err.message}`));
                     }
-                    return translation;
+                    return {
+                        ...translation,
+                        title: translation.titleBn,
+                        summary: translation.summaryBn,
+                        content: translation.contentBn,
+                    };
                 }
             }
             else if (targetLang === 'en') {
@@ -627,43 +632,63 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         const isEn = targetLang === 'en';
         const isBn = targetLang === 'bn';
         if (isEn) {
-            const needsEn = articles.filter((a) => !a.titleEn && /[\u0980-\u09FF]/.test(a.title));
-            if (needsEn.length > 0 && this.aiService.isAvailable()) {
-                this.aiService
-                    .batchTranslateHeadlinesToEnglish(needsEn.slice(0, 10).map((a) => ({ id: a.id, title: a.title, summary: a.summary })))
-                    .then((translated) => {
+            const needsEn = articles.filter((a) => (!a.titleEn || !a.titleEn.trim() || /[\u0980-\u09FF]/.test(a.titleEn)) && /[\u0980-\u09FF]/.test(a.title));
+            if (needsEn.length > 0) {
+                try {
+                    const translated = await this.aiService.batchTranslateHeadlinesToEnglish(needsEn.map((a) => ({ id: a.id, title: a.title, summary: a.summary })));
                     if (translated && translated.length > 0) {
-                        Promise.all(translated.map((t) => this.prisma.article
+                        const transMap = new Map(translated.map((t) => [t.id, t]));
+                        for (const a of articles) {
+                            const t = transMap.get(a.id);
+                            if (t && t.titleEn && (!/[\u0980-\u09FF]/.test(t.titleEn) || t.titleEn.length > 5)) {
+                                a.titleEn = t.titleEn;
+                                if (t.summaryEn)
+                                    a.summaryEn = t.summaryEn;
+                            }
+                        }
+                        await Promise.all(translated
+                            .filter((t) => t.titleEn && (!/[\u0980-\u09FF]/.test(t.titleEn) || t.titleEn.length > 5))
+                            .map((t) => this.prisma.article
                             .update({
                             where: { id: t.id },
                             data: { titleEn: t.titleEn, summaryEn: t.summaryEn },
                         })
-                            .catch(() => null))).catch(() => null);
+                            .catch(() => null)));
                     }
-                })
-                    .catch((err) => {
-                    this.logger.warn(`Batch English translation background error: ${err.message}`);
-                });
+                }
+                catch (err) {
+                    this.logger.warn(`Batch English translation error: ${err.message}`);
+                }
             }
         }
         else if (isBn) {
             const needsBn = articles.filter((a) => (!a.titleBn || !/[\u0980-\u09FF]/.test(a.titleBn)) && !/[\u0980-\u09FF]/.test(a.title));
-            if (needsBn.length > 0 && this.aiService.isAvailable()) {
-                this.aiService
-                    .batchTranslateHeadlinesToBangla(needsBn.slice(0, 10).map((a) => ({ id: a.id, title: a.title, summary: a.summary })))
-                    .then((translated) => {
+            if (needsBn.length > 0) {
+                try {
+                    const translated = await this.aiService.batchTranslateHeadlinesToBangla(needsBn.map((a) => ({ id: a.id, title: a.title, summary: a.summary })));
                     if (translated && translated.length > 0) {
-                        Promise.all(translated.map((t) => this.prisma.article
+                        const transMap = new Map(translated.map((t) => [t.id, t]));
+                        for (const a of articles) {
+                            const t = transMap.get(a.id);
+                            if (t && t.titleBn && /[\u0980-\u09FF]/.test(t.titleBn)) {
+                                a.titleBn = t.titleBn;
+                                if (t.summaryBn)
+                                    a.summaryBn = t.summaryBn;
+                            }
+                        }
+                        await Promise.all(translated
+                            .filter((t) => t.titleBn && /[\u0980-\u09FF]/.test(t.titleBn))
+                            .map((t) => this.prisma.article
                             .update({
                             where: { id: t.id },
                             data: { titleBn: t.titleBn, summaryBn: t.summaryBn },
                         })
-                            .catch(() => null))).catch(() => null);
+                            .catch(() => null)));
                     }
-                })
-                    .catch((err) => {
-                    this.logger.warn(`Batch Bangla translation background error: ${err.message}`);
-                });
+                }
+                catch (err) {
+                    this.logger.warn(`Batch Bangla translation error: ${err.message}`);
+                }
             }
         }
         return articles;

@@ -333,7 +333,7 @@ export class ArticlesService {
           }
 
           // If already cached in Bangla in DB
-          if (article.titleBn && (article as any).contentBn && /[\u0980-\u09FF]/.test((article as any).contentBn)) {
+          if (article.titleBn && /[\u0980-\u09FF]/.test(article.titleBn) && (article as any).contentBn && /[\u0980-\u09FF]/.test((article as any).contentBn)) {
             // Record cache hit for telemetry
             this.aiService['usage']?.recordRequest({
               model: 'gemini-3.1-flash-lite',
@@ -384,13 +384,13 @@ export class ArticlesService {
             : null;
 
           const translation = await this.aiService.translateArticleToBangla({
-            title: article.titleBn || article.title,
-            summary: article.summaryBn || article.summary,
+            title: (article.titleBn && /[\u0980-\u09FF]/.test(article.titleBn)) ? article.titleBn : article.title,
+            summary: (article.summaryBn && /[\u0980-\u09FF]/.test(article.summaryBn)) ? article.summaryBn : article.summary,
             content: article.content,
             dossier: dossierInput,
           });
 
-          if (translation) {
+          if (translation && translation.titleBn && /[\u0980-\u09FF]/.test(translation.titleBn)) {
             // Cache translated titleBn, summaryBn, and contentBn in DB
             const updateData: Record<string, any> = {
               titleBn: translation.titleBn,
@@ -425,7 +425,12 @@ export class ArticlesService {
                 .catch((err) => this.logger.warn(`Failed to update analysis in Bangla: ${err.message}`));
             }
 
-            return translation;
+            return {
+              ...translation,
+              title: translation.titleBn,
+              summary: translation.summaryBn,
+              content: translation.contentBn,
+            };
           }
         } else if (targetLang === 'en') {
           // If article is default English, do NOT translate it to English; return original directly
@@ -770,19 +775,28 @@ export class ArticlesService {
 
     if (isEn) {
       const needsEn = articles.filter(
-        (a) => !a.titleEn && /[\u0980-\u09FF]/.test(a.title),
+        (a) => (!a.titleEn || !a.titleEn.trim() || /[\u0980-\u09FF]/.test(a.titleEn)) && /[\u0980-\u09FF]/.test(a.title),
       );
 
-      // Fire-and-forget translation in background without blocking user response
-      if (needsEn.length > 0 && this.aiService.isAvailable()) {
-        this.aiService
-          .batchTranslateHeadlinesToEnglish(
-            needsEn.slice(0, 10).map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
-          )
-          .then((translated) => {
-            if (translated && translated.length > 0) {
-              Promise.all(
-                translated.map((t) =>
+      if (needsEn.length > 0) {
+        try {
+          const translated = await this.aiService.batchTranslateHeadlinesToEnglish(
+            needsEn.map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
+          );
+          if (translated && translated.length > 0) {
+            const transMap = new Map(translated.map((t) => [t.id, t]));
+            for (const a of articles) {
+              const t = transMap.get(a.id);
+              if (t && t.titleEn && (!/[\u0980-\u09FF]/.test(t.titleEn) || t.titleEn.length > 5)) {
+                a.titleEn = t.titleEn;
+                if (t.summaryEn) a.summaryEn = t.summaryEn;
+              }
+            }
+            // Persist to database synchronously
+            await Promise.all(
+              translated
+                .filter((t) => t.titleEn && (!/[\u0980-\u09FF]/.test(t.titleEn) || t.titleEn.length > 5))
+                .map((t) =>
                   this.prisma.article
                     .update({
                       where: { id: t.id },
@@ -790,28 +804,36 @@ export class ArticlesService {
                     })
                     .catch(() => null),
                 ),
-              ).catch(() => null);
-            }
-          })
-          .catch((err: any) => {
-            this.logger.warn(`Batch English translation background error: ${err.message}`);
-          });
+            );
+          }
+        } catch (err: any) {
+          this.logger.warn(`Batch English translation error: ${err.message}`);
+        }
       }
     } else if (isBn) {
       const needsBn = articles.filter(
         (a) => (!a.titleBn || !/[\u0980-\u09FF]/.test(a.titleBn)) && !/[\u0980-\u09FF]/.test(a.title),
       );
 
-      // Fire-and-forget translation in background without blocking user response
-      if (needsBn.length > 0 && this.aiService.isAvailable()) {
-        this.aiService
-          .batchTranslateHeadlinesToBangla(
-            needsBn.slice(0, 10).map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
-          )
-          .then((translated) => {
-            if (translated && translated.length > 0) {
-              Promise.all(
-                translated.map((t) =>
+      if (needsBn.length > 0) {
+        try {
+          const translated = await this.aiService.batchTranslateHeadlinesToBangla(
+            needsBn.map((a) => ({ id: a.id, title: a.title, summary: a.summary })),
+          );
+          if (translated && translated.length > 0) {
+            const transMap = new Map(translated.map((t) => [t.id, t]));
+            for (const a of articles) {
+              const t = transMap.get(a.id);
+              if (t && t.titleBn && /[\u0980-\u09FF]/.test(t.titleBn)) {
+                a.titleBn = t.titleBn;
+                if (t.summaryBn) a.summaryBn = t.summaryBn;
+              }
+            }
+            // Persist to database synchronously
+            await Promise.all(
+              translated
+                .filter((t) => t.titleBn && /[\u0980-\u09FF]/.test(t.titleBn))
+                .map((t) =>
                   this.prisma.article
                     .update({
                       where: { id: t.id },
@@ -819,12 +841,11 @@ export class ArticlesService {
                     })
                     .catch(() => null),
                 ),
-              ).catch(() => null);
-            }
-          })
-          .catch((err: any) => {
-            this.logger.warn(`Batch Bangla translation background error: ${err.message}`);
-          });
+            );
+          }
+        } catch (err: any) {
+          this.logger.warn(`Batch Bangla translation error: ${err.message}`);
+        }
       }
     }
 
