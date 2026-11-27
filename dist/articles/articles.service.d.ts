@@ -247,9 +247,9 @@ export declare class ArticlesService {
     addFeedback(userId: string, articleId: string, rawType: string): Promise<{
         id: string;
         createdAt: Date;
+        type: import("@prisma/client").$Enums.FeedbackType;
         userId: string;
         articleId: string;
-        type: import("@prisma/client").$Enums.FeedbackType;
     }>;
     recordReading(userId: string, articleId: string, durationSecs?: number): Promise<{
         id: string;

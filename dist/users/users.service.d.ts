@@ -3,6 +3,9 @@ import { UserRole } from '@prisma/client';
 export declare class UsersService {
     private readonly prisma;
     constructor(prisma: PrismaService);
+    changePassword(userId: string, currentPass: string, newPass: string): Promise<{
+        message: string;
+    }>;
     getPreferences(userId: string): Promise<{
         id: string;
         preferredLanguage: import("@prisma/client").$Enums.PreferredLanguage;

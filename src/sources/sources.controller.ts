@@ -1,7 +1,7 @@
 import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SourcesService } from './sources.service.js';
-import { Roles } from '../common/decorators/index.js';
+import { Roles, RequirePermissions } from '../common/decorators/index.js';
 
 @ApiTags('Admin - Sources')
 @ApiBearerAuth()
@@ -11,6 +11,7 @@ export class SourcesController {
 
   @Get()
   @Roles('ADMIN', 'EDITOR')
+  @RequirePermissions('manage_sources')
   @ApiOperation({ summary: 'List all news sources' })
   async findAll(
     @Query('enabled') enabled?: string,
@@ -24,6 +25,7 @@ export class SourcesController {
 
   @Post()
   @Roles('ADMIN')
+  @RequirePermissions('manage_sources')
   @ApiOperation({ summary: 'Create new source' })
   async create(@Body() body: any) {
     return this.sourcesService.create(body);
@@ -31,6 +33,7 @@ export class SourcesController {
 
   @Get('health')
   @Roles('ADMIN')
+  @RequirePermissions('manage_sources')
   @ApiOperation({ summary: 'Get source ingestion health' })
   async getHealth() {
     return this.sourcesService.getSourceHealth();
@@ -38,6 +41,7 @@ export class SourcesController {
 
   @Get(':id')
   @Roles('ADMIN', 'EDITOR')
+  @RequirePermissions('manage_sources')
   @ApiOperation({ summary: 'Get source by ID' })
   async findOne(@Param('id') id: string) {
     return this.sourcesService.findById(id);
@@ -45,6 +49,7 @@ export class SourcesController {
 
   @Patch(':id')
   @Roles('ADMIN')
+  @RequirePermissions('manage_sources')
   @ApiOperation({ summary: 'Update source settings' })
   async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.sourcesService.update(id, body);
@@ -52,6 +57,7 @@ export class SourcesController {
 
   @Delete(':id')
   @Roles('ADMIN')
+  @RequirePermissions('manage_sources')
   @ApiOperation({ summary: 'Delete source' })
   async delete(@Param('id') id: string) {
     return this.sourcesService.delete(id);

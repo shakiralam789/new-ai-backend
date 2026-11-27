@@ -13,7 +13,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Get, Post, Patch, Param, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { IndicatorsService } from './indicators.service.js';
-import { Public, Roles } from '../common/decorators/index.js';
+import { Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 let IndicatorsController = class IndicatorsController {
     indicatorsService;
     constructor(indicatorsService) {
@@ -53,6 +53,7 @@ __decorate([
     Post('admin/indicators/sync'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_indicators'),
     ApiOperation({ summary: 'Admin trigger to immediately refresh indicators from official sources' }),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", []),
@@ -62,6 +63,7 @@ __decorate([
     Patch('admin/indicators/:slug'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_indicators'),
     ApiOperation({ summary: 'Update economic indicator value (manual emergency override)' }),
     __param(0, Param('slug')),
     __param(1, Body()),

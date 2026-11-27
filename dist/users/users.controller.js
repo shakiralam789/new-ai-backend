@@ -13,8 +13,9 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Get, Patch, Post, Body, Param, Query, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
-import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 import { UserRole } from '@prisma/client';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 let UsersController = class UsersController {
     usersService;
     constructor(usersService) {
@@ -28,6 +29,9 @@ let UsersController = class UsersController {
     }
     async uploadMyImage(userId, body) {
         return this.usersService.saveUserImage(userId, body.dataUrl, body.type);
+    }
+    async changePassword(userId, body) {
+        return this.usersService.changePassword(userId, body.currentPassword, body.newPassword);
     }
     async getPreferences(userId) {
         return this.usersService.getPreferences(userId);
@@ -78,6 +82,15 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "uploadMyImage", null);
 __decorate([
+    Post('users/me/change-password'),
+    ApiOperation({ summary: 'Change current user password' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, ChangePasswordDto]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "changePassword", null);
+__decorate([
     Get('users/me/preferences'),
     ApiOperation({ summary: 'Get current user preferences' }),
     __param(0, CurrentUser('id')),
@@ -106,6 +119,7 @@ __decorate([
 __decorate([
     Get('admin/users'),
     Roles('ADMIN'),
+    RequirePermissions('manage_users'),
     ApiOperation({ summary: 'Superadmin: Get all users with search, role filters, and stats' }),
     __param(0, Query('search')),
     __param(1, Query('role')),
@@ -118,6 +132,7 @@ __decorate([
 __decorate([
     Get('admin/users/:id'),
     Roles('ADMIN'),
+    RequirePermissions('manage_users'),
     ApiOperation({ summary: 'Superadmin: Get detailed user profile' }),
     __param(0, Param('id')),
     __metadata("design:type", Function),
@@ -127,6 +142,7 @@ __decorate([
 __decorate([
     Patch('admin/users/:id/role'),
     Roles('ADMIN'),
+    RequirePermissions('manage_users'),
     ApiOperation({ summary: 'Superadmin: Update user role (USER, EDITOR, ADMIN)' }),
     __param(0, Param('id')),
     __param(1, Body('role')),
@@ -137,6 +153,7 @@ __decorate([
 __decorate([
     Patch('admin/users/:id/status'),
     Roles('ADMIN'),
+    RequirePermissions('manage_users'),
     ApiOperation({ summary: 'Superadmin: Toggle active/suspended user status' }),
     __param(0, Param('id')),
     __param(1, Body('isActive')),

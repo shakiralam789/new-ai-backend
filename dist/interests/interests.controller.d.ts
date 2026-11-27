@@ -7,8 +7,8 @@ export declare class InterestsController {
     getCategories(): Promise<{
         id: string;
         isActive: boolean;
-        description: string | null;
         slug: string;
+        description: string | null;
         nameEn: string;
         nameBn: string;
         icon: string | null;
@@ -24,8 +24,8 @@ export declare class InterestsController {
         };
         id: string;
         isActive: boolean;
-        description: string | null;
         slug: string;
+        description: string | null;
         nameEn: string;
         nameBn: string;
         icon: string | null;
@@ -46,8 +46,8 @@ export declare class InterestsController {
     }): Promise<{
         id: string;
         isActive: boolean;
-        description: string | null;
         slug: string;
+        description: string | null;
         nameEn: string;
         nameBn: string;
         icon: string | null;
@@ -68,8 +68,8 @@ export declare class InterestsController {
     }): Promise<{
         id: string;
         isActive: boolean;
-        description: string | null;
         slug: string;
+        description: string | null;
         nameEn: string;
         nameBn: string;
         icon: string | null;
@@ -90,8 +90,8 @@ export declare class InterestsController {
         category: {
             id: string;
             isActive: boolean;
-            description: string | null;
             slug: string;
+            description: string | null;
             nameEn: string;
             nameBn: string;
             icon: string | null;
@@ -111,8 +111,8 @@ export declare class InterestsController {
         category: {
             id: string;
             isActive: boolean;
-            description: string | null;
             slug: string;
+            description: string | null;
             nameEn: string;
             nameBn: string;
             icon: string | null;

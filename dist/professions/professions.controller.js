@@ -13,7 +13,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ProfessionsService } from './professions.service.js';
-import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 let ProfessionsController = class ProfessionsController {
     professionsService;
     constructor(professionsService) {
@@ -66,6 +66,7 @@ __decorate([
     Get('admin/professions'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_professions'),
     ApiOperation({ summary: 'Admin: Get all professions with stats & filter' }),
     __param(0, Query('status')),
     __metadata("design:type", Function),
@@ -76,6 +77,7 @@ __decorate([
     Post('admin/professions'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_professions'),
     ApiOperation({ summary: 'Admin: Create a new approved profession' }),
     __param(0, Body()),
     __metadata("design:type", Function),
@@ -86,6 +88,7 @@ __decorate([
     Patch('admin/professions/:id/approve'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_professions'),
     ApiOperation({ summary: 'Admin: Approve a pending profession' }),
     __param(0, Param('id')),
     __param(1, Body()),
@@ -97,6 +100,7 @@ __decorate([
     Patch('admin/professions/:id/reject'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_professions'),
     ApiOperation({ summary: 'Admin: Reject a pending profession' }),
     __param(0, Param('id')),
     __metadata("design:type", Function),
@@ -107,6 +111,7 @@ __decorate([
     Patch('admin/professions/:id'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_professions'),
     ApiOperation({ summary: 'Admin: Edit a profession' }),
     __param(0, Param('id')),
     __param(1, Body()),
@@ -118,6 +123,7 @@ __decorate([
     Delete('admin/professions/:id'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_professions'),
     ApiOperation({ summary: 'Admin: Delete a profession' }),
     __param(0, Param('id')),
     __metadata("design:type", Function),

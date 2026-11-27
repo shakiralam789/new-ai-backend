@@ -9,8 +9,9 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
-import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 import { UserRole } from '@prisma/client';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -58,6 +59,15 @@ export class UsersController {
     return this.usersService.saveUserImage(userId, body.dataUrl, body.type);
   }
 
+  @Post('users/me/change-password')
+  @ApiOperation({ summary: 'Change current user password' })
+  async changePassword(
+    @CurrentUser('id') userId: string,
+    @Body() body: ChangePasswordDto,
+  ) {
+    return this.usersService.changePassword(userId, body.currentPassword, body.newPassword);
+  }
+
   @Get('users/me/preferences')
   @ApiOperation({ summary: 'Get current user preferences' })
   async getPreferences(@CurrentUser('id') userId: string) {
@@ -86,6 +96,7 @@ export class UsersController {
 
   @Get('admin/users')
   @Roles('ADMIN')
+  @RequirePermissions('manage_users')
   @ApiOperation({ summary: 'Superadmin: Get all users with search, role filters, and stats' })
   async getAdminUsers(
     @Query('search') search?: string,
@@ -98,6 +109,7 @@ export class UsersController {
 
   @Get('admin/users/:id')
   @Roles('ADMIN')
+  @RequirePermissions('manage_users')
   @ApiOperation({ summary: 'Superadmin: Get detailed user profile' })
   async getAdminUserById(@Param('id') id: string) {
     return this.usersService.getUserProfile(id);
@@ -105,6 +117,7 @@ export class UsersController {
 
   @Patch('admin/users/:id/role')
   @Roles('ADMIN')
+  @RequirePermissions('manage_users')
   @ApiOperation({ summary: 'Superadmin: Update user role (USER, EDITOR, ADMIN)' })
   async updateRole(
     @Param('id') id: string,
@@ -115,6 +128,7 @@ export class UsersController {
 
   @Patch('admin/users/:id/status')
   @Roles('ADMIN')
+  @RequirePermissions('manage_users')
   @ApiOperation({ summary: 'Superadmin: Toggle active/suspended user status' })
   async updateStatus(
     @Param('id') id: string,

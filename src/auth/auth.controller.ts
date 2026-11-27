@@ -8,7 +8,14 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
-import { RegisterDto, LoginDto } from './dto/index.js';
+import {
+  RegisterDto,
+  LoginDto,
+  RequestSignupOtpDto,
+  VerifySignupOtpDto,
+  RequestForgotPasswordOtpDto,
+  ResetPasswordWithOtpDto,
+} from './dto/index.js';
 import { Public } from '../common/decorators/index.js';
 import { CurrentUser } from '../common/decorators/index.js';
 
@@ -19,9 +26,41 @@ export class AuthController {
 
   @Public()
   @Post('register')
-  @ApiOperation({ summary: 'Register a new user' })
+  @ApiOperation({ summary: 'Register a new user directly' })
   async register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
+  }
+
+  @Public()
+  @Post('signup/request-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Step 1: Request 6-digit OTP for new user signup' })
+  async requestSignupOtp(@Body() dto: RequestSignupOtpDto) {
+    return this.authService.requestSignupOtp(dto);
+  }
+
+  @Public()
+  @Post('signup/verify-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Step 2: Verify OTP and finalize user signup' })
+  async verifySignupOtp(@Body() dto: VerifySignupOtpDto) {
+    return this.authService.verifySignupOtp(dto);
+  }
+
+  @Public()
+  @Post('forgot-password/request-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Step 1: Request password reset OTP via email' })
+  async requestForgotPasswordOtp(@Body() dto: RequestForgotPasswordOtpDto) {
+    return this.authService.requestForgotPasswordOtp(dto);
+  }
+
+  @Public()
+  @Post('forgot-password/reset')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Step 2: Reset password with OTP' })
+  async resetPasswordWithOtp(@Body() dto: ResetPasswordWithOtpDto) {
+    return this.authService.resetPasswordWithOtp(dto);
   }
 
   @Public()

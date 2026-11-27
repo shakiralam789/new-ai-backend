@@ -15,6 +15,7 @@ enum UserRole {
   USER
   EDITOR
   ADMIN
+  SUPER_ADMIN
 }
 
 enum AnalysisDepth {
@@ -35,11 +36,13 @@ model User {
   passwordHash   String   @map("password_hash")
   name           String?
   role           UserRole @default(USER)
+  customRoleId   String?  @map("custom_role_id")
   isActive       Boolean  @default(true) @map("is_active")
   onboardingDone Boolean  @default(false) @map("onboarding_done")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
+  customRole    CustomRole?     @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
   profile       UserProfile?
   preferences   UserPreference?
   interests     UserInterest[]
@@ -713,4 +716,49 @@ model AiAlertConfig {
 
   @@map("ai_alert_configs")
 }
+
+model RolePermission {
+  id          String   @id @default(uuid())
+  role        UserRole @unique
+  permissions String[] @default([]) // e.g. ["manage_team", "manage_professions", "manage_sources", "manage_ai", "manage_indicators", "manage_interests", "view_analytics", "trigger_crawl"]
+  description String?
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("role_permissions")
+}
+
+model CustomRole {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  permissions String[] @default([]) // Selected from SYSTEM_PERMISSIONS
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  users User[]
+
+  @@map("custom_roles")
+}
+
+enum OtpType {
+  SIGNUP
+  FORGOT_PASSWORD
+}
+
+model OtpVerification {
+  id        String   @id @default(uuid())
+  email     String
+  otp       String
+  type      OtpType
+  metadata  Json?    // Stores pending name, hashed password for SIGNUP until verified
+  expiresAt DateTime @map("expires_at")
+  isUsed    Boolean  @default(false) @map("is_used")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([email, type])
+  @@map("otp_verifications")
+}
+
 

@@ -210,9 +210,9 @@ export declare class ArticlesController {
     }): Promise<{
         id: string;
         createdAt: Date;
+        type: import("@prisma/client").$Enums.FeedbackType;
         userId: string;
         articleId: string;
-        type: import("@prisma/client").$Enums.FeedbackType;
     }>;
     recordRead(userId: string, articleId: string, body: {
         durationSecs?: number;

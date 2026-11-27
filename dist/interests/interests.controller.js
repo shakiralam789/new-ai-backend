@@ -14,7 +14,7 @@ import { Controller, Get, Put, Post, Patch, Delete, Body, Param, HttpCode, HttpS
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InterestsService } from './interests.service.js';
 import { IngestionService } from '../ingestion/ingestion.service.js';
-import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 let InterestsController = class InterestsController {
     interestsService;
     ingestionService;
@@ -68,6 +68,7 @@ __decorate([
     Get('admin/interests'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_interests'),
     ApiOperation({ summary: 'Admin: Get all interest categories with stats' }),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", []),
@@ -77,6 +78,7 @@ __decorate([
     Post('admin/interests'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_interests'),
     ApiOperation({ summary: 'Admin: Create new interest category' }),
     __param(0, Body()),
     __metadata("design:type", Function),

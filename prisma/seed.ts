@@ -286,26 +286,79 @@ async function seed() {
   }
   console.log(`  ✅ ${newsSources.length} news sources seeded`);
 
-  // Create admin user if doesn't exist
+  // Seed Default Custom Roles
+  console.log('  🛡️ Seeding default custom roles...');
+  const defaultRoles = [
+    {
+      name: 'Administrator',
+      slug: 'administrator',
+      description: 'Operational manager with access to all content, taxonomy, indicators, and analytics.',
+      permissions: [
+        'manage_professions',
+        'manage_sources',
+        'trigger_crawl',
+        'manage_indicators',
+        'manage_interests',
+        'manage_ai',
+        'manage_users',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Content Analyst / Editor',
+      slug: 'content-analyst-editor',
+      description: 'Focuses on news sources, crawler ingestion, and economic indicators.',
+      permissions: [
+        'manage_professions',
+        'manage_sources',
+        'trigger_crawl',
+        'manage_indicators',
+      ],
+      isSystem: true,
+    },
+    {
+      name: 'Taxonomy & Roles Reviewer',
+      slug: 'taxonomy-roles-reviewer',
+      description: 'Approves user-submitted custom professions and manages interest sectors.',
+      permissions: ['manage_professions', 'manage_interests'],
+      isSystem: false,
+    },
+  ];
+
+  for (const roleDef of defaultRoles) {
+    await prisma.customRole.upsert({
+      where: { slug: roleDef.slug },
+      update: roleDef,
+      create: roleDef,
+    });
+  }
+  console.log(`  ✅ ${defaultRoles.length} default custom roles seeded`);
+
+  // Create Superadmin user
   const bcrypt = await import('bcrypt');
   const adminEmail = 'admin@bir.local';
-  const existingAdmin = await prisma.user.findUnique({ where: { email: adminEmail } });
-  if (!existingAdmin) {
-    console.log('  👤 Creating admin user...');
-    const passwordHash = await bcrypt.hash('admin123456', 12);
-    await prisma.user.create({
-      data: {
-        email: adminEmail,
-        passwordHash,
-        name: 'Admin',
-        role: 'ADMIN',
-        onboardingDone: true,
-        profile: { create: {} },
-        preferences: { create: {} },
-      },
-    });
-    console.log('  ✅ Admin user created (admin@bir.local / admin123456)');
-  }
+  console.log('  👑 Creating superadmin user...');
+  const passwordHash = await bcrypt.hash('admin123456', 12);
+  await prisma.user.upsert({
+    where: { email: adminEmail },
+    update: {
+      passwordHash,
+      role: 'SUPER_ADMIN',
+      isActive: true,
+      onboardingDone: true,
+    },
+    create: {
+      email: adminEmail,
+      passwordHash,
+      name: 'Super Admin',
+      role: 'SUPER_ADMIN',
+      isActive: true,
+      onboardingDone: true,
+      profile: { create: {} },
+      preferences: { create: {} },
+    },
+  });
+  console.log('  ✅ Superadmin created (admin@bir.local / admin123456)');
 
   // Seed economic indicators
   console.log('  📊 Seeding economic indicators & baseline observations...');

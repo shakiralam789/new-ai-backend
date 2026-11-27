@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { MailModule } from './mail/mail.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { UsersModule } from './users/users.module.js';
 import { InterestsModule } from './interests/interests.module.js';
@@ -12,13 +13,16 @@ import { IndicatorsModule } from './indicators/indicators.module.js';
 import { AiCacheModule } from './ai-cache/ai-cache.module.js';
 import { AiModule } from './ai/ai.module.js';
 import { ProfessionsModule } from './professions/professions.module.js';
+import { PermissionsModule } from './permissions/permissions.module.js';
 import { JwtAuthGuard } from './auth/jwt-auth.guard.js';
 import { RolesGuard } from './auth/roles.guard.js';
+import { PermissionsGuard } from './auth/permissions.guard.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
+    MailModule,
     AiCacheModule,
     AuthModule,
     UsersModule,
@@ -29,6 +33,7 @@ import { RolesGuard } from './auth/roles.guard.js';
     IndicatorsModule,
     AiModule,
     ProfessionsModule,
+    PermissionsModule,
   ],
   providers: [
     {
@@ -38,6 +43,10 @@ import { RolesGuard } from './auth/roles.guard.js';
     {
       provide: APP_GUARD,
       useClass: RolesGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: PermissionsGuard,
     },
   ],
 })

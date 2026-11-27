@@ -1,10 +1,12 @@
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { RegisterDto, LoginDto } from './dto/index.js';
+import { MailService } from '../mail/mail.service.js';
+import { RegisterDto, LoginDto, RequestSignupOtpDto, VerifySignupOtpDto, RequestForgotPasswordOtpDto, ResetPasswordWithOtpDto } from './dto/index.js';
 export declare class AuthService {
     private readonly prisma;
     private readonly jwtService;
-    constructor(prisma: PrismaService, jwtService: JwtService);
+    private readonly mailService;
+    constructor(prisma: PrismaService, jwtService: JwtService, mailService: MailService);
     register(dto: RegisterDto): Promise<{
         user: {
             name: string | null;
@@ -16,22 +18,57 @@ export declare class AuthService {
         };
         token: string;
     }>;
+    requestSignupOtp(dto: RequestSignupOtpDto): Promise<{
+        message: string;
+        email: string;
+    }>;
+    verifySignupOtp(dto: VerifySignupOtpDto): Promise<{
+        user: {
+            name: string | null;
+            email: string;
+            id: string;
+            role: import("@prisma/client").$Enums.UserRole;
+            onboardingDone: boolean;
+            createdAt: Date;
+        };
+        token: string;
+        message: string;
+    }>;
+    requestForgotPasswordOtp(dto: RequestForgotPasswordOtpDto): Promise<{
+        message: string;
+        email: string;
+    }>;
+    resetPasswordWithOtp(dto: ResetPasswordWithOtpDto): Promise<{
+        message: string;
+    }>;
     login(dto: LoginDto): Promise<{
         user: {
             id: string;
             email: string;
             name: string | null;
             role: import("@prisma/client").$Enums.UserRole;
+            customRoleId: string | null;
             onboardingDone: boolean;
         };
         token: string;
     }>;
     getMe(userId: string): Promise<{
         user: {
+            customRole: {
+                name: string;
+                id: string;
+                createdAt: Date;
+                updatedAt: Date;
+                slug: string;
+                description: string | null;
+                permissions: string[];
+                isSystem: boolean;
+            } | null;
             name: string | null;
             email: string;
             id: string;
             role: import("@prisma/client").$Enums.UserRole;
+            customRoleId: string | null;
             onboardingDone: boolean;
             createdAt: Date;
             profile: {
@@ -57,10 +94,21 @@ export declare class AuthService {
                 userId: string;
             } | null;
         };
+        customRole: {
+            name: string;
+            id: string;
+            createdAt: Date;
+            updatedAt: Date;
+            slug: string;
+            description: string | null;
+            permissions: string[];
+            isSystem: boolean;
+        } | null;
         name: string | null;
         email: string;
         id: string;
         role: import("@prisma/client").$Enums.UserRole;
+        customRoleId: string | null;
         onboardingDone: boolean;
         createdAt: Date;
         profile: {
@@ -87,9 +135,16 @@ export declare class AuthService {
         } | null;
     }>;
     validateUser(userId: string): Promise<{
+        customRole: {
+            name: string;
+            id: string;
+            slug: string;
+            permissions: string[];
+        } | null;
         email: string;
         id: string;
         role: import("@prisma/client").$Enums.UserRole;
+        customRoleId: string | null;
         isActive: boolean;
     } | null>;
     private generateToken;

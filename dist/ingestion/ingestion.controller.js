@@ -13,7 +13,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Post, Param, HttpCode, HttpStatus } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { IngestionService } from './ingestion.service.js';
-import { Roles } from '../common/decorators/index.js';
+import { Roles, RequirePermissions } from '../common/decorators/index.js';
 let IngestionController = class IngestionController {
     ingestionService;
     constructor(ingestionService) {
@@ -29,6 +29,7 @@ let IngestionController = class IngestionController {
 __decorate([
     Post(),
     Roles('ADMIN'),
+    RequirePermissions('trigger_crawl'),
     HttpCode(HttpStatus.OK),
     ApiOperation({ summary: 'Trigger live news crawl and dynamic intelligence analysis' }),
     __metadata("design:type", Function),
@@ -38,6 +39,7 @@ __decorate([
 __decorate([
     Post('analyze/:articleId'),
     Roles('ADMIN'),
+    RequirePermissions('trigger_crawl'),
     HttpCode(HttpStatus.OK),
     ApiOperation({ summary: 'Trigger AI intelligence analysis for a specific article' }),
     __param(0, Param('articleId')),

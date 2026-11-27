@@ -9,12 +9,34 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 };
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import * as bcrypt from 'bcrypt';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 let UsersService = class UsersService {
     prisma;
     constructor(prisma) {
         this.prisma = prisma;
+    }
+    async changePassword(userId, currentPass, newPass) {
+        const user = await this.prisma.user.findUnique({
+            where: { id: userId },
+        });
+        if (!user) {
+            throw new NotFoundException('User not found');
+        }
+        const matches = await bcrypt.compare(currentPass, user.passwordHash);
+        if (!matches) {
+            throw new BadRequestException('Current password does not match');
+        }
+        if (!newPass || newPass.length < 6) {
+            throw new BadRequestException('New password must be at least 6 characters long');
+        }
+        const passwordHash = await bcrypt.hash(newPass, 12);
+        await this.prisma.user.update({
+            where: { id: userId },
+            data: { passwordHash },
+        });
+        return { message: 'Password changed successfully' };
     }
     async getPreferences(userId) {
         let prefs = await this.prisma.userPreference.findUnique({

@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ProfessionsService } from './professions.service.js';
-import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 
 @ApiTags('Professions')
 @Controller('api/v1')
@@ -45,6 +45,7 @@ export class ProfessionsController {
   @Get('admin/professions')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_professions')
   @ApiOperation({ summary: 'Admin: Get all professions with stats & filter' })
   async getAdminProfessions(
     @Query('status') status?: 'APPROVED' | 'PENDING' | 'REJECTED',
@@ -55,6 +56,7 @@ export class ProfessionsController {
   @Post('admin/professions')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_professions')
   @ApiOperation({ summary: 'Admin: Create a new approved profession' })
   async createProfession(
     @Body() body: { title: string; category: string },
@@ -65,6 +67,7 @@ export class ProfessionsController {
   @Patch('admin/professions/:id/approve')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_professions')
   @ApiOperation({ summary: 'Admin: Approve a pending profession' })
   async approveProfession(
     @Param('id') id: string,
@@ -76,6 +79,7 @@ export class ProfessionsController {
   @Patch('admin/professions/:id/reject')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_professions')
   @ApiOperation({ summary: 'Admin: Reject a pending profession' })
   async rejectProfession(@Param('id') id: string) {
     return this.professionsService.rejectProfession(id);
@@ -84,6 +88,7 @@ export class ProfessionsController {
   @Patch('admin/professions/:id')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_professions')
   @ApiOperation({ summary: 'Admin: Edit a profession' })
   async updateProfession(
     @Param('id') id: string,
@@ -95,6 +100,7 @@ export class ProfessionsController {
   @Delete('admin/professions/:id')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_professions')
   @ApiOperation({ summary: 'Admin: Delete a profession' })
   async deleteProfession(@Param('id') id: string) {
     return this.professionsService.deleteProfession(id);

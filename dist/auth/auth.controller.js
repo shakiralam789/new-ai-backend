@@ -13,7 +13,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Post, Get, Body, HttpCode, HttpStatus, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
-import { RegisterDto, LoginDto } from './dto/index.js';
+import { RegisterDto, LoginDto, RequestSignupOtpDto, VerifySignupOtpDto, RequestForgotPasswordOtpDto, ResetPasswordWithOtpDto, } from './dto/index.js';
 import { Public } from '../common/decorators/index.js';
 import { CurrentUser } from '../common/decorators/index.js';
 let AuthController = class AuthController {
@@ -23,6 +23,18 @@ let AuthController = class AuthController {
     }
     async register(dto) {
         return this.authService.register(dto);
+    }
+    async requestSignupOtp(dto) {
+        return this.authService.requestSignupOtp(dto);
+    }
+    async verifySignupOtp(dto) {
+        return this.authService.verifySignupOtp(dto);
+    }
+    async requestForgotPasswordOtp(dto) {
+        return this.authService.requestForgotPasswordOtp(dto);
+    }
+    async resetPasswordWithOtp(dto) {
+        return this.authService.resetPasswordWithOtp(dto);
     }
     async login(dto) {
         return this.authService.login(dto);
@@ -37,12 +49,52 @@ let AuthController = class AuthController {
 __decorate([
     Public(),
     Post('register'),
-    ApiOperation({ summary: 'Register a new user' }),
+    ApiOperation({ summary: 'Register a new user directly' }),
     __param(0, Body()),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [RegisterDto]),
     __metadata("design:returntype", Promise)
 ], AuthController.prototype, "register", null);
+__decorate([
+    Public(),
+    Post('signup/request-otp'),
+    HttpCode(HttpStatus.OK),
+    ApiOperation({ summary: 'Step 1: Request 6-digit OTP for new user signup' }),
+    __param(0, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [RequestSignupOtpDto]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "requestSignupOtp", null);
+__decorate([
+    Public(),
+    Post('signup/verify-otp'),
+    HttpCode(HttpStatus.OK),
+    ApiOperation({ summary: 'Step 2: Verify OTP and finalize user signup' }),
+    __param(0, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [VerifySignupOtpDto]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "verifySignupOtp", null);
+__decorate([
+    Public(),
+    Post('forgot-password/request-otp'),
+    HttpCode(HttpStatus.OK),
+    ApiOperation({ summary: 'Step 1: Request password reset OTP via email' }),
+    __param(0, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [RequestForgotPasswordOtpDto]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "requestForgotPasswordOtp", null);
+__decorate([
+    Public(),
+    Post('forgot-password/reset'),
+    HttpCode(HttpStatus.OK),
+    ApiOperation({ summary: 'Step 2: Reset password with OTP' }),
+    __param(0, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [ResetPasswordWithOtpDto]),
+    __metadata("design:returntype", Promise)
+], AuthController.prototype, "resetPasswordWithOtp", null);
 __decorate([
     Public(),
     Post('login'),

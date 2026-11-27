@@ -13,7 +13,7 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InterestsService } from './interests.service.js';
 import { IngestionService } from '../ingestion/ingestion.service.js';
-import { CurrentUser, Public, Roles } from '../common/decorators/index.js';
+import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 
 @ApiTags('Interests')
 @Controller('api/v1')
@@ -35,6 +35,7 @@ export class InterestsController {
   @Get('admin/interests')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_interests')
   @ApiOperation({ summary: 'Admin: Get all interest categories with stats' })
   async getAdminCategories() {
     return this.interestsService.getAllAdminCategories();
@@ -43,6 +44,7 @@ export class InterestsController {
   @Post('admin/interests')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_interests')
   @ApiOperation({ summary: 'Admin: Create new interest category' })
   async createCategory(
     @Body()

@@ -14,6 +14,7 @@ import { Controller, Get, Patch, Body, Query, Param } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AiAnalyticsService } from './ai-analytics.service.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
+import { RequirePermissions } from '../common/decorators/permissions.decorator.js';
 let AiAnalyticsController = class AiAnalyticsController {
     analyticsService;
     constructor(analyticsService) {
@@ -122,6 +123,7 @@ AiAnalyticsController = __decorate([
     ApiTags('Admin AI Usage & Cost Analytics'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_ai'),
     Controller('api/v1/admin/ai-analytics'),
     __metadata("design:paramtypes", [AiAnalyticsService])
 ], AiAnalyticsController);

@@ -13,7 +13,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SourcesService } from './sources.service.js';
-import { Roles } from '../common/decorators/index.js';
+import { Roles, RequirePermissions } from '../common/decorators/index.js';
 let SourcesController = class SourcesController {
     sourcesService;
     constructor(sourcesService) {
@@ -44,6 +44,7 @@ let SourcesController = class SourcesController {
 __decorate([
     Get(),
     Roles('ADMIN', 'EDITOR'),
+    RequirePermissions('manage_sources'),
     ApiOperation({ summary: 'List all news sources' }),
     __param(0, Query('enabled')),
     __param(1, Query('category')),
@@ -54,6 +55,7 @@ __decorate([
 __decorate([
     Post(),
     Roles('ADMIN'),
+    RequirePermissions('manage_sources'),
     ApiOperation({ summary: 'Create new source' }),
     __param(0, Body()),
     __metadata("design:type", Function),
@@ -63,6 +65,7 @@ __decorate([
 __decorate([
     Get('health'),
     Roles('ADMIN'),
+    RequirePermissions('manage_sources'),
     ApiOperation({ summary: 'Get source ingestion health' }),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", []),
@@ -71,6 +74,7 @@ __decorate([
 __decorate([
     Get(':id'),
     Roles('ADMIN', 'EDITOR'),
+    RequirePermissions('manage_sources'),
     ApiOperation({ summary: 'Get source by ID' }),
     __param(0, Param('id')),
     __metadata("design:type", Function),
@@ -80,6 +84,7 @@ __decorate([
 __decorate([
     Patch(':id'),
     Roles('ADMIN'),
+    RequirePermissions('manage_sources'),
     ApiOperation({ summary: 'Update source settings' }),
     __param(0, Param('id')),
     __param(1, Body()),
@@ -90,6 +95,7 @@ __decorate([
 __decorate([
     Delete(':id'),
     Roles('ADMIN'),
+    RequirePermissions('manage_sources'),
     ApiOperation({ summary: 'Delete source' }),
     __param(0, Param('id')),
     __metadata("design:type", Function),

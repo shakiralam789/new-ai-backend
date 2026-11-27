@@ -24,7 +24,12 @@ let RolesGuard = class RolesGuard {
             return true;
         }
         const { user } = context.switchToHttp().getRequest();
-        return requiredRoles.includes(user?.role);
+        if (!user)
+            return false;
+        if (user.role === 'SUPER_ADMIN') {
+            return true;
+        }
+        return requiredRoles.includes(user.role);
     }
 };
 RolesGuard = __decorate([

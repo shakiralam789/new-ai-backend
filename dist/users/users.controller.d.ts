@@ -1,5 +1,6 @@
 import { UsersService } from './users.service.js';
 import { UserRole } from '@prisma/client';
+import { ChangePasswordDto } from './dto/change-password.dto.js';
 export declare class UsersController {
     private readonly usersService;
     constructor(usersService: UsersService);
@@ -88,6 +89,9 @@ export declare class UsersController {
         success: boolean;
         url: string;
         type: "avatar" | "cover";
+    }>;
+    changePassword(userId: string, body: ChangePasswordDto): Promise<{
+        message: string;
     }>;
     getPreferences(userId: string): Promise<{
         id: string;

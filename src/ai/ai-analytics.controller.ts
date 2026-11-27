@@ -3,10 +3,12 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AiAnalyticsService } from './ai-analytics.service.js';
 import type { AdminAnalyticsFilter } from './ai-analytics.service.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
+import { RequirePermissions } from '../common/decorators/permissions.decorator.js';
 
 @ApiTags('Admin AI Usage & Cost Analytics')
 @ApiBearerAuth()
 @Roles('ADMIN')
+@RequirePermissions('manage_ai')
 @Controller('api/v1/admin/ai-analytics')
 export class AiAnalyticsController {
   constructor(private readonly analyticsService: AiAnalyticsService) {}

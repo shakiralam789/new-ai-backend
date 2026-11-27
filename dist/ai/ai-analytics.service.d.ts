@@ -64,6 +64,7 @@ export declare class AiAnalyticsService {
         } & {
             id: string;
             createdAt: Date;
+            metadata: import("@prisma/client/runtime/client").JsonValue | null;
             userId: string | null;
             model: string;
             provider: string;
@@ -78,7 +79,6 @@ export declare class AiAnalyticsService {
             cacheStatus: import("@prisma/client").$Enums.AiCacheStatus;
             actualApiCalled: boolean;
             errorMessage: string | null;
-            metadata: import("@prisma/client/runtime/client").JsonValue | null;
         })[];
         meta: {
             total: number;

@@ -1,12 +1,42 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UserRole } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Change current user's password with old password verification
+   */
+  async changePassword(userId: string, currentPass: string, newPass: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+    });
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const matches = await bcrypt.compare(currentPass, user.passwordHash);
+    if (!matches) {
+      throw new BadRequestException('Current password does not match');
+    }
+
+    if (!newPass || newPass.length < 6) {
+      throw new BadRequestException('New password must be at least 6 characters long');
+    }
+
+    const passwordHash = await bcrypt.hash(newPass, 12);
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { passwordHash },
+    });
+
+    return { message: 'Password changed successfully' };
+  }
 
   async getPreferences(userId: string) {
     let prefs = await this.prisma.userPreference.findUnique({
