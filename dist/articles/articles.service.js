@@ -24,52 +24,12 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         this.cache = cache;
     }
     async getDateFilter(dateStr) {
-        if (dateStr === 'all') {
-            return null;
+        if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+            const start = new Date(`${dateStr}T00:00:00.000Z`);
+            const end = new Date(`${dateStr}T23:59:59.999Z`);
+            return { gte: start, lte: end, dateStr };
         }
-        let targetDateStr;
-        if (!dateStr || dateStr === 'today' || dateStr === 'current') {
-            const now = new Date();
-            const bstTime = new Date(now.getTime() + 6 * 60 * 60 * 1000);
-            const y = bstTime.getUTCFullYear();
-            const m = String(bstTime.getUTCMonth() + 1).padStart(2, '0');
-            const d = String(bstTime.getUTCDate()).padStart(2, '0');
-            targetDateStr = `${y}-${m}-${d}`;
-            const todayStart = new Date(`${targetDateStr}T00:00:00.000Z`);
-            const todayEnd = new Date(`${targetDateStr}T23:59:59.999Z`);
-            const todayCount = await this.prisma.article.count({
-                where: {
-                    status: 'PUBLISHED',
-                    publishedAt: { gte: todayStart, lte: todayEnd },
-                },
-            });
-            if (todayCount > 0) {
-                return { gte: todayStart, lte: todayEnd, dateStr: targetDateStr };
-            }
-            const latestArticle = await this.prisma.article.findFirst({
-                where: { status: 'PUBLISHED' },
-                orderBy: { publishedAt: 'desc' },
-                select: { publishedAt: true },
-            });
-            if (latestArticle?.publishedAt) {
-                const ly = latestArticle.publishedAt.getUTCFullYear();
-                const lm = String(latestArticle.publishedAt.getUTCMonth() + 1).padStart(2, '0');
-                const ld = String(latestArticle.publishedAt.getUTCDate()).padStart(2, '0');
-                targetDateStr = `${ly}-${lm}-${ld}`;
-            }
-        }
-        else {
-            const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-            if (match) {
-                targetDateStr = dateStr;
-            }
-            else {
-                return null;
-            }
-        }
-        const start = new Date(`${targetDateStr}T00:00:00.000Z`);
-        const end = new Date(`${targetDateStr}T23:59:59.999Z`);
-        return { gte: start, lte: end, dateStr: targetDateStr };
+        return null;
     }
     async findAll(params) {
         const page = params.page || 1;
@@ -143,75 +103,34 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
             status: 'PUBLISHED',
         };
         const dateFilter = await this.getDateFilter(params.date);
-        const dateKey = dateFilter ? dateFilter.dateStr : 'all';
-        const topicCandidatesMap = new Map();
-        const getCachedTopicArticles = async (topic) => {
-            const cacheKey = `ai:feed:topic:${topic}:${dateKey}`;
-            return ((await this.cache.getOrSet(cacheKey, async () => {
-                const topicWhere = {
-                    status: 'PUBLISHED',
-                    topics: { some: { topic } },
-                };
-                if (dateFilter) {
-                    topicWhere.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
-                }
-                return this.prisma.article.findMany({
-                    where: topicWhere,
-                    take: 50,
-                    orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
-                    include: {
-                        source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-                        topics: { select: { topic: true, confidence: true } },
-                        analyses: true,
-                    },
-                });
-            }, { ttlSeconds: 300, tags: [`feed:${dateKey}`] })) || []);
-        };
+        if (dateFilter) {
+            where.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
+        }
         if (userInterestSlugs.length > 0) {
-            const topicResults = await Promise.all(userInterestSlugs.map((slug) => getCachedTopicArticles(slug)));
-            for (const list of topicResults) {
-                for (const art of list) {
-                    if (!topicCandidatesMap.has(art.id)) {
-                        topicCandidatesMap.set(art.id, art);
-                    }
-                }
-            }
+            where.OR = [
+                { topics: { some: { topic: { in: userInterestSlugs } } } },
+                { nationalScore: { gte: 65 } },
+            ];
         }
-        const getCachedNationalArticles = async () => {
-            const cacheKey = `ai:feed:national:${dateKey}`;
-            return ((await this.cache.getOrSet(cacheKey, async () => {
-                const natWhere = { status: 'PUBLISHED' };
-                if (dateFilter) {
-                    natWhere.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
-                }
-                return this.prisma.article.findMany({
-                    where: natWhere,
-                    take: 60,
-                    orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
-                    include: {
-                        source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-                        topics: { select: { topic: true, confidence: true } },
-                        analyses: true,
-                    },
-                });
-            }, { ttlSeconds: 300, tags: [`feed:${dateKey}`] })) || []);
-        };
-        const nationalPool = await getCachedNationalArticles();
-        for (const art of nationalPool) {
-            if (!topicCandidatesMap.has(art.id)) {
-                topicCandidatesMap.set(art.id, art);
-            }
-        }
-        const allCandidates = Array.from(topicCandidatesMap.values());
-        const scoredCandidates = allCandidates.map((art) => {
+        const [articles, total] = await Promise.all([
+            this.prisma.article.findMany({
+                where,
+                skip,
+                take: limit,
+                orderBy: { publishedAt: 'desc' },
+                include: {
+                    source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                    topics: { select: { topic: true, confidence: true } },
+                    analyses: true,
+                },
+            }),
+            this.prisma.article.count({ where }),
+        ]);
+        const enriched = articles.map((art) => {
             const matched = art.topics
                 ? art.topics.filter((t) => userInterestSlugs.includes(t.topic)).map((t) => t.topic)
                 : [];
             const isMatch = matched.length > 0;
-            const matchScore = matched.length * 100;
-            const baseScore = Number(art.nationalScore || 0);
-            const pubTime = new Date(art.publishedAt || art.createdAt).getTime();
-            const userPersonalizedRank = matchScore + baseScore * 10 + Math.floor(pubTime / 1000000);
             return {
                 ...art,
                 isAiRecommended: isMatch,
@@ -219,14 +138,9 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                 recommendationReason: isMatch
                     ? `Matched your interest: ${matched.map((m) => m.replace(/-/g, ' ')).join(', ')}`
                     : 'Trending Bangladesh Intelligence',
-                _rankScore: userPersonalizedRank,
             };
         });
-        scoredCandidates.sort((a, b) => b._rankScore - a._rankScore);
-        const total = scoredCandidates.length;
-        const paginated = scoredCandidates.slice(skip, skip + limit);
-        const cleaned = paginated.map(({ _rankScore, ...rest }) => rest);
-        const translatedEnriched = await this.ensureTranslations(cleaned, params.lang);
+        const translatedEnriched = await this.ensureTranslations(enriched, params.lang);
         return {
             data: translatedEnriched,
             meta: {

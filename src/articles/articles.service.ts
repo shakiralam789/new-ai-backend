@@ -24,62 +24,15 @@ export class ArticlesService {
    *   No date filter applied.
    */
   public async getDateFilter(dateStr?: string): Promise<{ gte: Date; lte: Date; dateStr: string } | null> {
-    if (dateStr === 'all') {
-      return null;
+    // If dateStr is an explicit historical date 'YYYY-MM-DD', strictly filter to that date
+    if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      const start = new Date(`${dateStr}T00:00:00.000Z`);
+      const end = new Date(`${dateStr}T23:59:59.999Z`);
+      return { gte: start, lte: end, dateStr };
     }
-
-    let targetDateStr: string;
-
-    if (!dateStr || dateStr === 'today' || dateStr === 'current') {
-      const now = new Date();
-      const bstTime = new Date(now.getTime() + 6 * 60 * 60 * 1000);
-      const y = bstTime.getUTCFullYear();
-      const m = String(bstTime.getUTCMonth() + 1).padStart(2, '0');
-      const d = String(bstTime.getUTCDate()).padStart(2, '0');
-      targetDateStr = `${y}-${m}-${d}`;
-
-      // In PostgreSQL, published_at is timestamp without time zone storing BST local time.
-      const todayStart = new Date(`${targetDateStr}T00:00:00.000Z`);
-      const todayEnd = new Date(`${targetDateStr}T23:59:59.999Z`);
-      const todayCount = await this.prisma.article.count({
-        where: {
-          status: 'PUBLISHED',
-          publishedAt: { gte: todayStart, lte: todayEnd },
-        },
-      });
-
-      // If today has articles, strictly filter to today
-      if (todayCount > 0) {
-        return { gte: todayStart, lte: todayEnd, dateStr: targetDateStr };
-      }
-
-      // If today has 0 articles yet (e.g. past midnight before fresh crawl),
-      // dynamically fallback to the latest available day that has published news
-      const latestArticle = await this.prisma.article.findFirst({
-        where: { status: 'PUBLISHED' },
-        orderBy: { publishedAt: 'desc' },
-        select: { publishedAt: true },
-      });
-
-      if (latestArticle?.publishedAt) {
-        const ly = latestArticle.publishedAt.getUTCFullYear();
-        const lm = String(latestArticle.publishedAt.getUTCMonth() + 1).padStart(2, '0');
-        const ld = String(latestArticle.publishedAt.getUTCDate()).padStart(2, '0');
-        targetDateStr = `${ly}-${lm}-${ld}`;
-      }
-    } else {
-      const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      if (match) {
-        targetDateStr = dateStr;
-      } else {
-        return null;
-      }
-    }
-
-    const start = new Date(`${targetDateStr}T00:00:00.000Z`);
-    const end = new Date(`${targetDateStr}T23:59:59.999Z`);
-
-    return { gte: start, lte: end, dateStr: targetDateStr };
+    // For live continuous feed ('today', 'all', 'current', 'feed', or undefined):
+    // return null so query is not clamped to a single 24h window, enabling infinite scroll back through all dates!
+    return null;
   }
 
   async findAll(params: {
@@ -175,108 +128,40 @@ export class ArticlesService {
       status: 'PUBLISHED',
     };
 
-    // Date filtering
+    // Historical date filtering: only applied if an explicit YYYY-MM-DD date was requested
     const dateFilter = await this.getDateFilter(params.date);
-    const dateKey = dateFilter ? dateFilter.dateStr : 'all';
+    if (dateFilter) {
+      where.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
+    }
 
-    // Shared Topic Content Cache:
-    // If the user has interest slugs, fetch candidates per topic utilizing shared caching.
-    // If user has no interests, fetch top national candidates.
-    const topicCandidatesMap = new Map<string, any>();
-
-    // Shared topic lookup helper with Redis caching
-    const getCachedTopicArticles = async (topic: string): Promise<any[]> => {
-      const cacheKey = `ai:feed:topic:${topic}:${dateKey}`;
-      return (
-        (await this.cache.getOrSet(
-          cacheKey,
-          async () => {
-            const topicWhere: Record<string, unknown> = {
-              status: 'PUBLISHED',
-              topics: { some: { topic } },
-            };
-            if (dateFilter) {
-              topicWhere.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
-            }
-            return this.prisma.article.findMany({
-              where: topicWhere,
-              take: 50,
-              orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
-              include: {
-                source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-                topics: { select: { topic: true, confidence: true } },
-                analyses: true,
-              },
-            });
-          },
-          { ttlSeconds: 300, tags: [`feed:${dateKey}`] }, // 5 mins cache for dynamic breaking news
-        )) || []
-      );
-    };
-
+    // Personalization: prioritize user topics + high-relevance national stories
     if (userInterestSlugs.length > 0) {
-      // Parallel retrieval from shared topic caches
-      const topicResults = await Promise.all(
-        userInterestSlugs.map((slug) => getCachedTopicArticles(slug)),
-      );
-      for (const list of topicResults) {
-        for (const art of list) {
-          if (!topicCandidatesMap.has(art.id)) {
-            topicCandidatesMap.set(art.id, art);
-          }
-        }
-      }
+      where.OR = [
+        { topics: { some: { topic: { in: userInterestSlugs } } } },
+        { nationalScore: { gte: 65 } },
+      ];
     }
 
-    // Top national fallback pool shared cache
-    const getCachedNationalArticles = async (): Promise<any[]> => {
-      const cacheKey = `ai:feed:national:${dateKey}`;
-      return (
-        (await this.cache.getOrSet(
-          cacheKey,
-          async () => {
-            const natWhere: Record<string, unknown> = { status: 'PUBLISHED' };
-            if (dateFilter) {
-              natWhere.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
-            }
-            return this.prisma.article.findMany({
-              where: natWhere,
-              take: 60,
-              orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
-              include: {
-                source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-                topics: { select: { topic: true, confidence: true } },
-                analyses: true,
-              },
-            });
-          },
-          { ttlSeconds: 300, tags: [`feed:${dateKey}`] },
-        )) || []
-      );
-    };
+    const [articles, total] = await Promise.all([
+      this.prisma.article.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { publishedAt: 'desc' },
+        include: {
+          source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+          topics: { select: { topic: true, confidence: true } },
+          analyses: true,
+        },
+      }),
+      this.prisma.article.count({ where }),
+    ]);
 
-    const nationalPool = await getCachedNationalArticles();
-    for (const art of nationalPool) {
-      if (!topicCandidatesMap.has(art.id)) {
-        topicCandidatesMap.set(art.id, art);
-      }
-    }
-
-    // ─── Individual User Personalization & Scoring ───────────────────────────
-    // Score each candidate article individually based on user's exact interest matches
-    const allCandidates = Array.from(topicCandidatesMap.values());
-    const scoredCandidates = allCandidates.map((art) => {
+    const enriched = articles.map((art) => {
       const matched = art.topics
         ? art.topics.filter((t: any) => userInterestSlugs.includes(t.topic)).map((t: any) => t.topic)
         : [];
-
       const isMatch = matched.length > 0;
-      // Personalization score: matched interests boost + national score + recency
-      const matchScore = matched.length * 100;
-      const baseScore = Number(art.nationalScore || 0);
-      const pubTime = new Date(art.publishedAt || art.createdAt).getTime();
-      const userPersonalizedRank = matchScore + baseScore * 10 + Math.floor(pubTime / 1000000);
-
       return {
         ...art,
         isAiRecommended: isMatch,
@@ -284,19 +169,10 @@ export class ArticlesService {
         recommendationReason: isMatch
           ? `Matched your interest: ${matched.map((m: string) => m.replace(/-/g, ' ')).join(', ')}`
           : 'Trending Bangladesh Intelligence',
-        _rankScore: userPersonalizedRank,
       };
     });
 
-    // Sort according to user's personalized ranking
-    scoredCandidates.sort((a, b) => b._rankScore - a._rankScore);
-
-    const total = scoredCandidates.length;
-    const paginated = scoredCandidates.slice(skip, skip + limit);
-
-    // Clean internal ranking field
-    const cleaned = paginated.map(({ _rankScore, ...rest }) => rest);
-    const translatedEnriched = await this.ensureTranslations(cleaned, params.lang);
+    const translatedEnriched = await this.ensureTranslations(enriched, params.lang);
 
     return {
       data: translatedEnriched,
