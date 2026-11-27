@@ -51,6 +51,7 @@ model User {
   readingEvents ReadingEvent[]
   watchlists    Watchlist[]
   notifications Notification[]
+  aiRequests    AiRequestLog[]
 
   @@map("users")
 }
@@ -624,3 +625,74 @@ model SystemSetting {
 
   @@map("system_settings")
 }
+
+// ─── AI Analytics & Usage Tracking ──────────────────────────────────────────
+
+enum AiRequestStatus {
+  SUCCESS
+  FAILED
+  TIMEOUT
+}
+
+enum AiCacheStatus {
+  HIT
+  MISS
+  BYPASS
+}
+
+model AiRequestLog {
+  id              String          @id @default(uuid())
+  provider        String          @default("Google Gemini") // Google Gemini, OpenAI, Anthropic, etc.
+  model           String          // gemini-3.1-flash-lite, gemini-flash-latest, etc.
+  operation       String          // article-translation-bn, intelligence-dossier, feed-generation, article-expansion, strategic-questions, article-chat
+  callingModule   String          @default("ai.service") @map("calling_module")
+  userId          String?         @map("user_id")
+  status          AiRequestStatus @default(SUCCESS)
+  inputTokens     Int             @default(0) @map("input_tokens")
+  outputTokens    Int             @default(0) @map("output_tokens")
+  totalTokens     Int             @default(0) @map("total_tokens")
+  estimatedCost   Float           @default(0.0) @map("estimated_cost") // USD
+  responseTimeMs  Int             @default(0) @map("response_time_ms")
+  cacheStatus     AiCacheStatus   @default(MISS) @map("cache_status")
+  actualApiCalled Boolean         @default(true) @map("actual_api_called")
+  errorMessage    String?         @map("error_message")
+  metadata        Json?
+  createdAt       DateTime        @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([provider, model])
+  @@index([operation])
+  @@index([userId])
+  @@index([status])
+  @@index([cacheStatus])
+  @@map("ai_request_logs")
+}
+
+model AiModelPricing {
+  id               String   @id @default(uuid())
+  provider         String   // Google Gemini, OpenAI, etc.
+  model            String   @unique
+  inputPricePerM   Float    @default(0.075) @map("input_price_per_m") // Price per 1 Million tokens in USD
+  outputPricePerM  Float    @default(0.300) @map("output_price_per_m") // Price per 1 Million tokens in USD
+  description      String?
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_model_pricings")
+}
+
+model AiAlertConfig {
+  id                    String   @id @default(uuid())
+  dailySpendLimitUsd    Float    @default(5.0) @map("daily_spend_limit_usd")
+  monthlySpendLimitUsd  Float    @default(100.0) @map("monthly_spend_limit_usd")
+  minCacheHitRatePct    Float    @default(50.0) @map("min_cache_hit_rate_pct")
+  errorRateThresholdPct Float    @default(5.0) @map("error_rate_threshold_pct")
+  alertsEnabled         Boolean  @default(true) @map("alerts_enabled")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  @@map("ai_alert_configs")
+}
+

@@ -12,9 +12,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
+import { AiUsageService } from './ai-usage.service.js';
 let AiService = AiService_1 = class AiService {
     config;
     cache;
+    usage;
     logger = new Logger(AiService_1.name);
     genAI = null;
     candidateModels = [
@@ -24,9 +26,10 @@ let AiService = AiService_1 = class AiService {
         'gemini-3.5-flash-lite',
         'gemini-3.5-flash',
     ];
-    constructor(config, cache) {
+    constructor(config, cache, usage) {
         this.config = config;
         this.cache = cache;
+        this.usage = usage;
         this.initGemini();
     }
     initGemini() {
@@ -74,6 +77,7 @@ Generate a 6-question strategic intelligence dossier in valid JSON matching this
 }
 Note: If the article is about wars, conflict, geopolitics, UN investigations, or foreign affairs, classify as 'global-affairs' or 'politics-governance', NEVER as 'sports'.
 Strictly output raw JSON matching this schema.`;
+            const promptLength = prompt.length;
             for (const modelName of this.candidateModels) {
                 try {
                     const model = this.genAI.getGenerativeModel({
@@ -129,7 +133,41 @@ Strictly output raw JSON matching this schema.`;
                 }
             }
             return null;
-        }, { ttlSeconds: 86400 * 30 });
+        }, {
+            ttlSeconds: 86400 * 30,
+            onHit: (latencyMs) => {
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'intelligence-dossier',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    totalTokens: 0,
+                    responseTimeMs: latencyMs,
+                    cacheStatus: 'HIT',
+                    actualApiCalled: false,
+                    metadata: { title: title.slice(0, 60) },
+                });
+            },
+            onMiss: (aiDurationMs, res) => {
+                const inputTokens = Math.ceil(850 / 4);
+                const outputTokens = Math.ceil(600 / 4);
+                this.usage.recordRequest({
+                    model: res?.modelVersion || 'gemini-3.1-flash-lite',
+                    operation: 'intelligence-dossier',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens,
+                    outputTokens,
+                    totalTokens: inputTokens + outputTokens,
+                    responseTimeMs: aiDurationMs,
+                    cacheStatus: 'MISS',
+                    actualApiCalled: true,
+                    metadata: { title: title.slice(0, 60) },
+                });
+            },
+        });
     }
     async expandFullArticle(title, summary, sourceName, language = 'en') {
         if (!this.genAI)
@@ -161,6 +199,7 @@ Requirements:
 2. The entire article MUST be written completely and fluently in ${targetLang}.
 3. Separate each paragraph strictly with two newlines (\\n\\n).
 4. Do NOT use markdown symbols, bold text, bullet points, asterisks, or headings (no #, no **). Write solely pure, well-crafted journalistic news prose.`;
+            const promptLength = prompt.length;
             for (const modelName of this.candidateModels) {
                 try {
                     const model = this.genAI.getGenerativeModel({
@@ -182,7 +221,41 @@ Requirements:
                 }
             }
             return null;
-        }, { ttlSeconds: 86400 * 30 });
+        }, {
+            ttlSeconds: 86400 * 30,
+            onHit: (latencyMs) => {
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'article-expansion',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    totalTokens: 0,
+                    responseTimeMs: latencyMs,
+                    cacheStatus: 'HIT',
+                    actualApiCalled: false,
+                    metadata: { title: title.slice(0, 60) },
+                });
+            },
+            onMiss: (aiDurationMs, res) => {
+                const inputTokens = Math.ceil(prompt.length / 4);
+                const outputTokens = Math.ceil(((res?.length || 1000)) / 4);
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'article-expansion',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens,
+                    outputTokens,
+                    totalTokens: inputTokens + outputTokens,
+                    responseTimeMs: aiDurationMs,
+                    cacheStatus: 'MISS',
+                    actualApiCalled: true,
+                    metadata: { title: title.slice(0, 60) },
+                });
+            },
+        });
     }
     async translateArticleToBangla(article) {
         if (!this.genAI)
@@ -226,6 +299,7 @@ CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than
     "indicatorsToWatch": ["...", "..."]
   }
 }`;
+            const promptLength = prompt.length;
             for (const modelName of this.candidateModels) {
                 try {
                     const model = this.genAI.getGenerativeModel({
@@ -254,7 +328,41 @@ CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than
                 }
             }
             return null;
-        }, { ttlSeconds: 86400 * 30 });
+        }, {
+            ttlSeconds: 86400 * 30,
+            onHit: (latencyMs) => {
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'article-translation-bn',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    totalTokens: 0,
+                    responseTimeMs: latencyMs,
+                    cacheStatus: 'HIT',
+                    actualApiCalled: false,
+                    metadata: { title: article.title.slice(0, 60) },
+                });
+            },
+            onMiss: (aiDurationMs, res) => {
+                const inputTokens = Math.ceil(prompt.length / 4);
+                const outputTokens = Math.ceil(650 / 4);
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'article-translation-bn',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens,
+                    outputTokens,
+                    totalTokens: inputTokens + outputTokens,
+                    responseTimeMs: aiDurationMs,
+                    cacheStatus: 'MISS',
+                    actualApiCalled: true,
+                    metadata: { title: article.title.slice(0, 60) },
+                });
+            },
+        });
     }
     async translateArticleToEnglish(article) {
         if (!this.genAI)
@@ -298,6 +406,7 @@ CRITICAL FOR CONTENT: If the original content is brief or truncated, EXPAND it i
     "indicatorsToWatch": ["...", "..."]
   }
 }`;
+            const promptLength = prompt.length;
             for (const modelName of this.candidateModels) {
                 try {
                     const model = this.genAI.getGenerativeModel({
@@ -326,7 +435,41 @@ CRITICAL FOR CONTENT: If the original content is brief or truncated, EXPAND it i
                 }
             }
             return null;
-        }, { ttlSeconds: 86400 * 30 });
+        }, {
+            ttlSeconds: 86400 * 30,
+            onHit: (latencyMs) => {
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'article-translation-en',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    totalTokens: 0,
+                    responseTimeMs: latencyMs,
+                    cacheStatus: 'HIT',
+                    actualApiCalled: false,
+                    metadata: { title: article.title.slice(0, 60) },
+                });
+            },
+            onMiss: (aiDurationMs, res) => {
+                const inputTokens = Math.ceil(prompt.length / 4);
+                const outputTokens = Math.ceil(((res?.contentEn?.length || 500) + 200) / 4);
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'article-translation-en',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens,
+                    outputTokens,
+                    totalTokens: inputTokens + outputTokens,
+                    responseTimeMs: aiDurationMs,
+                    cacheStatus: 'MISS',
+                    actualApiCalled: true,
+                    metadata: { title: article.title.slice(0, 60) },
+                });
+            },
+        });
     }
     async batchTranslateHeadlinesToEnglish(articles) {
         if (!this.genAI || articles.length === 0)
@@ -358,10 +501,27 @@ Instructions:
                         maxOutputTokens: 6000,
                     },
                 });
+                const startMs = Date.now();
                 const result = await model.generateContent(prompt);
                 const text = result.response.text();
                 const parsed = JSON.parse(text);
                 if (Array.isArray(parsed) && parsed.length > 0) {
+                    const latency = Date.now() - startMs;
+                    const inputTokens = Math.ceil(prompt.length / 4);
+                    const outputTokens = Math.ceil(text.length / 4);
+                    this.usage.recordRequest({
+                        model: modelName,
+                        operation: 'batch-translate-en',
+                        callingModule: 'ai.service',
+                        status: 'SUCCESS',
+                        inputTokens,
+                        outputTokens,
+                        totalTokens: inputTokens + outputTokens,
+                        responseTimeMs: latency,
+                        cacheStatus: 'MISS',
+                        actualApiCalled: true,
+                        metadata: { count: parsed.length },
+                    });
                     this.logger.log(`✅ [AI Engine] Batch translated ${parsed.length} headlines to English.`);
                     return parsed;
                 }
@@ -402,10 +562,27 @@ Instructions:
                         maxOutputTokens: 6000,
                     },
                 });
+                const startMs = Date.now();
                 const result = await model.generateContent(prompt);
                 const text = result.response.text();
                 const parsed = JSON.parse(text);
                 if (Array.isArray(parsed) && parsed.length > 0) {
+                    const latency = Date.now() - startMs;
+                    const inputTokens = Math.ceil(prompt.length / 4);
+                    const outputTokens = Math.ceil(text.length / 4);
+                    this.usage.recordRequest({
+                        model: modelName,
+                        operation: 'batch-translate-bn',
+                        callingModule: 'ai.service',
+                        status: 'SUCCESS',
+                        inputTokens,
+                        outputTokens,
+                        totalTokens: inputTokens + outputTokens,
+                        responseTimeMs: latency,
+                        cacheStatus: 'MISS',
+                        actualApiCalled: true,
+                        metadata: { count: parsed.length },
+                    });
                     this.logger.log(`✅ [AI Engine] Batch translated ${parsed.length} headlines to Bangla.`);
                     return parsed;
                 }
@@ -474,6 +651,7 @@ Strictly output a valid JSON object matching this schema:
     "Specific dynamic inquiry 4 relating strictly to this report..."
   ]
 }`;
+            const promptLength = prompt.length;
             for (const modelName of this.candidateModels) {
                 try {
                     const model = this.genAI.getGenerativeModel({
@@ -503,9 +681,43 @@ Strictly output a valid JSON object matching this schema:
                 }
             }
             return null;
-        }, { ttlSeconds: 86400 * 30 });
+        }, {
+            ttlSeconds: 86400 * 30,
+            onHit: (latencyMs) => {
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'article-translation-bn',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    totalTokens: 0,
+                    responseTimeMs: latencyMs,
+                    cacheStatus: 'HIT',
+                    actualApiCalled: false,
+                    metadata: { title: article.title.slice(0, 60) },
+                });
+            },
+            onMiss: (aiDurationMs, res) => {
+                const inputTokens = Math.ceil(prompt.length / 4);
+                const outputTokens = Math.ceil(650 / 4);
+                this.usage.recordRequest({
+                    model: 'gemini-3.1-flash-lite',
+                    operation: 'article-translation-bn',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens,
+                    outputTokens,
+                    totalTokens: inputTokens + outputTokens,
+                    responseTimeMs: aiDurationMs,
+                    cacheStatus: 'MISS',
+                    actualApiCalled: true,
+                    metadata: { title: article.title.slice(0, 60) },
+                });
+            },
+        });
     }
-    async chatWithArticle(article, userMessage, history = [], lang = 'en') {
+    async chatWithArticle(article, userMessage, history = [], lang = 'en', userId) {
         if (!this.genAI) {
             return lang === 'bn'
                 ? 'বর্তমানে এআই পরিষেবাটি অনুপলব্ধ রয়েছে। অনুগ্রহ করে কিছুক্ষণ পর পুনরায় চেষ্টা করুন।'
@@ -546,6 +758,7 @@ Guidelines:
 4. Strictly answer in ${targetLang}.
 5. Do NOT mention Google, Gemini, OpenAI, or other model names. Identify yourself solely as Radar AI if asked.
 6. Strictly DO NOT include any greetings, pleasantries, or salutations in your reply (never start with "Hello", "Hi", "Greetings", "আসসালামু আলাইকুম", "নমস্কার", "ধন্যবাদ", "Thank you", etc.). Dive directly into the substantive analysis.`;
+            const startTime = Date.now();
             for (const modelName of this.candidateModels) {
                 try {
                     const model = this.genAI.getGenerativeModel({
@@ -560,6 +773,23 @@ Guidelines:
                     if (text && text.trim().length > 0) {
                         let cleaned = text.trim();
                         cleaned = cleaned.replace(/^(?:(?:hello|hi|greetings|dear user|welcome)[!.,:\s]*|(?:আসসালামু\s*আলাইকুম|নমস্কার|হ্যালো|স্বাগতম|ধন্যবাদ)[!.,:\s]*)+/i, '');
+                        const latency = Date.now() - startTime;
+                        const inputTokens = Math.ceil(prompt.length / 4);
+                        const outputTokens = Math.ceil(cleaned.length / 4);
+                        this.usage.recordRequest({
+                            model: modelName,
+                            operation: 'article-chat',
+                            callingModule: 'ai.service',
+                            userId: userId || null,
+                            status: 'SUCCESS',
+                            inputTokens,
+                            outputTokens,
+                            totalTokens: inputTokens + outputTokens,
+                            responseTimeMs: latency,
+                            cacheStatus: 'MISS',
+                            actualApiCalled: true,
+                            metadata: { title: article.title.slice(0, 60), question: userMessage.slice(0, 60) },
+                        });
                         return cleaned.trim();
                     }
                 }
@@ -572,7 +802,25 @@ Guidelines:
                 : 'Sorry, unable to generate a response at this moment. Please try again.';
         };
         if (cacheKey) {
-            const cached = await this.cache.getOrSet(cacheKey, executeChat, { ttlSeconds: 86400 * 7 });
+            const cached = await this.cache.getOrSet(cacheKey, executeChat, {
+                ttlSeconds: 86400 * 7,
+                onHit: (latencyMs) => {
+                    this.usage.recordRequest({
+                        model: 'gemini-3.1-flash-lite',
+                        operation: 'article-chat',
+                        callingModule: 'ai.service',
+                        userId: userId || null,
+                        status: 'SUCCESS',
+                        inputTokens: 0,
+                        outputTokens: 0,
+                        totalTokens: 0,
+                        responseTimeMs: latencyMs,
+                        cacheStatus: 'HIT',
+                        actualApiCalled: false,
+                        metadata: { title: article.title.slice(0, 60), question: userMessage.slice(0, 60) },
+                    });
+                },
+            });
             return cached || (await executeChat());
         }
         return executeChat();
@@ -581,7 +829,8 @@ Guidelines:
 AiService = AiService_1 = __decorate([
     Injectable(),
     __metadata("design:paramtypes", [ConfigService,
-        AiCacheService])
+        AiCacheService,
+        AiUsageService])
 ], AiService);
 export { AiService };
 //# sourceMappingURL=ai.service.js.map

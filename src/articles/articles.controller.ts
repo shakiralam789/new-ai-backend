@@ -84,8 +84,9 @@ export class ArticlesController {
   async translateArticle(
     @Param('id') id: string,
     @Body('targetLang') targetLang = 'bn',
+    @CurrentUser('id') userId?: string,
   ) {
-    return this.articlesService.translateArticle(id, targetLang);
+    return this.articlesService.translateArticle(id, targetLang, userId);
   }
 
   @Post(':id/save')
@@ -150,10 +151,11 @@ export class ArticlesController {
     @Body('message') message: string,
     @Body('history') history: Array<{ role: 'user' | 'assistant'; content: string }> = [],
     @Body('lang') lang = 'en',
+    @CurrentUser('id') userId?: string,
   ) {
     if (!message || !message.trim()) {
       return { reply: '' };
     }
-    return this.articlesService.chatWithArticle(id, message.trim(), history || [], lang);
+    return this.articlesService.chatWithArticle(id, message.trim(), history || [], lang, userId);
   }
 }

@@ -330,7 +330,7 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         }
         return null;
     }
-    async translateArticle(id, targetLang = 'bn') {
+    async translateArticle(id, targetLang = 'bn', userId) {
         const article = await this.findById(id);
         if (!article)
             throw new NotFoundException('Article not found');
@@ -360,6 +360,20 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                     };
                 }
                 if (article.titleBn && article.contentBn && /[\u0980-\u09FF]/.test(article.contentBn)) {
+                    this.aiService['usage']?.recordRequest({
+                        model: 'gemini-3.1-flash-lite',
+                        operation: 'article-translation-bn',
+                        callingModule: 'articles.service',
+                        userId: userId || null,
+                        status: 'SUCCESS',
+                        inputTokens: 0,
+                        outputTokens: 0,
+                        totalTokens: 0,
+                        responseTimeMs: 3,
+                        cacheStatus: 'HIT',
+                        actualApiCalled: false,
+                        metadata: { title: article.title.slice(0, 60), articleId: id },
+                    });
                     return {
                         titleBn: article.titleBn,
                         summaryBn: article.summaryBn || article.summary,
@@ -450,6 +464,20 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                     };
                 }
                 if (article.titleEn && article.contentEn) {
+                    this.aiService['usage']?.recordRequest({
+                        model: 'gemini-3.1-flash-lite',
+                        operation: 'article-translation-en',
+                        callingModule: 'articles.service',
+                        userId: userId || null,
+                        status: 'SUCCESS',
+                        inputTokens: 0,
+                        outputTokens: 0,
+                        totalTokens: 0,
+                        responseTimeMs: 3,
+                        cacheStatus: 'HIT',
+                        actualApiCalled: false,
+                        metadata: { title: article.title.slice(0, 60), articleId: id },
+                    });
                     return {
                         titleEn: article.titleEn,
                         summaryEn: article.summaryEn || article.summary,
@@ -835,7 +863,7 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
             suggestedInquiries: generateDynamicInquiries(fallbackQuestions),
         };
     }
-    async chatWithArticle(articleId, message, history = [], lang = 'en') {
+    async chatWithArticle(articleId, message, history = [], lang = 'en', userId) {
         const article = await this.findById(articleId);
         if (!article)
             throw new NotFoundException('Article not found');
@@ -848,7 +876,7 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
             summary: summaryToUse,
             content: contentToUse,
             sourceName: article.source?.name,
-        }, message, history, lang);
+        }, message, history, lang, userId);
         return { reply };
     }
 };

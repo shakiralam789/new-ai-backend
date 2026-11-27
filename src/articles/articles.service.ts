@@ -419,7 +419,7 @@ export class ArticlesService {
   /**
     * Translates an article (title, summary, full content, and 6-question dossier) into Bengali or English.
    */
-  async translateArticle(id: string, targetLang = 'bn') {
+  async translateArticle(id: string, targetLang = 'bn', userId?: string) {
     const article = await this.findById(id);
     if (!article) throw new NotFoundException('Article not found');
 
@@ -458,6 +458,22 @@ export class ArticlesService {
 
           // If already cached in Bangla in DB
           if (article.titleBn && (article as any).contentBn && /[\u0980-\u09FF]/.test((article as any).contentBn)) {
+            // Record cache hit for telemetry
+            this.aiService['usage']?.recordRequest({
+              model: 'gemini-3.1-flash-lite',
+              operation: 'article-translation-bn',
+              callingModule: 'articles.service',
+              userId: userId || null,
+              status: 'SUCCESS',
+              inputTokens: 0,
+              outputTokens: 0,
+              totalTokens: 0,
+              responseTimeMs: 3,
+              cacheStatus: 'HIT',
+              actualApiCalled: false,
+              metadata: { title: article.title.slice(0, 60), articleId: id },
+            });
+
             return {
               titleBn: article.titleBn,
               summaryBn: article.summaryBn || article.summary,
@@ -561,6 +577,22 @@ export class ArticlesService {
 
           // If already cached in English in DB
           if (article.titleEn && article.contentEn) {
+            // Record cache hit for telemetry
+            this.aiService['usage']?.recordRequest({
+              model: 'gemini-3.1-flash-lite',
+              operation: 'article-translation-en',
+              callingModule: 'articles.service',
+              userId: userId || null,
+              status: 'SUCCESS',
+              inputTokens: 0,
+              outputTokens: 0,
+              totalTokens: 0,
+              responseTimeMs: 3,
+              cacheStatus: 'HIT',
+              actualApiCalled: false,
+              metadata: { title: article.title.slice(0, 60), articleId: id },
+            });
+
             return {
               titleEn: article.titleEn,
               summaryEn: article.summaryEn || article.summary,
@@ -1057,6 +1089,7 @@ export class ArticlesService {
     message: string,
     history: Array<{ role: 'user' | 'assistant'; content: string }> = [],
     lang = 'en',
+    userId?: string | null,
   ) {
     const article = await this.findById(articleId);
     if (!article) throw new NotFoundException('Article not found');
@@ -1076,6 +1109,7 @@ export class ArticlesService {
       message,
       history,
       lang,
+      userId,
     );
 
     return { reply };

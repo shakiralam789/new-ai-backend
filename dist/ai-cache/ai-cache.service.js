@@ -87,6 +87,12 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
                 if (cachedRaw) {
                     const latency = Date.now() - startTime;
                     await this.recordHit(key, latency);
+                    if (options.onHit) {
+                        try {
+                            options.onHit(latency);
+                        }
+                        catch { }
+                    }
                     try {
                         return JSON.parse(cachedRaw);
                     }
@@ -168,6 +174,12 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
                         }
                     }
                     await this.recordMiss(key, aiDuration, serialized.length);
+                    if (options.onMiss) {
+                        try {
+                            options.onMiss(aiDuration, result);
+                        }
+                        catch { }
+                    }
                     return result;
                 }
                 return null;

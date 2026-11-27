@@ -10,12 +10,16 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 import { Injectable } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Reflector } from '@nestjs/core';
+import { ConfigService } from '@nestjs/config';
+import jwt from 'jsonwebtoken';
 import { IS_PUBLIC_KEY } from '../common/decorators/public.decorator.js';
 let JwtAuthGuard = class JwtAuthGuard extends AuthGuard('jwt') {
     reflector;
-    constructor(reflector) {
+    configService;
+    constructor(reflector, configService) {
         super();
         this.reflector = reflector;
+        this.configService = configService;
     }
     canActivate(context) {
         const isPublic = this.reflector.getAllAndOverride(IS_PUBLIC_KEY, [
@@ -23,6 +27,21 @@ let JwtAuthGuard = class JwtAuthGuard extends AuthGuard('jwt') {
             context.getClass(),
         ]);
         if (isPublic) {
+            const req = context.switchToHttp().getRequest();
+            const authHeader = req.headers?.authorization;
+            if (authHeader && authHeader.startsWith('Bearer ')) {
+                const token = authHeader.substring(7);
+                try {
+                    const secret = this.configService.get('JWT_SECRET') ||
+                        'dev-secret-change-in-production-32chars-min';
+                    const payload = jwt.verify(token, secret);
+                    if (payload && payload.sub) {
+                        req.user = { id: payload.sub, email: payload.email, role: payload.role };
+                    }
+                }
+                catch {
+                }
+            }
             return true;
         }
         return super.canActivate(context);
@@ -30,7 +49,8 @@ let JwtAuthGuard = class JwtAuthGuard extends AuthGuard('jwt') {
 };
 JwtAuthGuard = __decorate([
     Injectable(),
-    __metadata("design:paramtypes", [Reflector])
+    __metadata("design:paramtypes", [Reflector,
+        ConfigService])
 ], JwtAuthGuard);
 export { JwtAuthGuard };
 //# sourceMappingURL=jwt-auth.guard.js.map

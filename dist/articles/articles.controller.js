@@ -45,8 +45,8 @@ let ArticlesController = class ArticlesController {
     async findOne(id) {
         return this.articlesService.findById(id);
     }
-    async translateArticle(id, targetLang = 'bn') {
-        return this.articlesService.translateArticle(id, targetLang);
+    async translateArticle(id, targetLang = 'bn', userId) {
+        return this.articlesService.translateArticle(id, targetLang, userId);
     }
     async save(userId, articleId) {
         return this.articlesService.saveArticle(userId, articleId);
@@ -63,11 +63,11 @@ let ArticlesController = class ArticlesController {
     async getStrategicQuestions(id, lang = 'en') {
         return this.articlesService.getStrategicQuestions(id, lang);
     }
-    async chatWithArticle(id, message, history = [], lang = 'en') {
+    async chatWithArticle(id, message, history = [], lang = 'en', userId) {
         if (!message || !message.trim()) {
             return { reply: '' };
         }
-        return this.articlesService.chatWithArticle(id, message.trim(), history || [], lang);
+        return this.articlesService.chatWithArticle(id, message.trim(), history || [], lang, userId);
     }
 };
 __decorate([
@@ -126,8 +126,9 @@ __decorate([
     ApiOperation({ summary: 'Translate article content and dossier to Bengali or target language' }),
     __param(0, Param('id')),
     __param(1, Body('targetLang')),
+    __param(2, CurrentUser('id')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, Object, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "translateArticle", null);
 __decorate([
@@ -192,8 +193,9 @@ __decorate([
     __param(1, Body('message')),
     __param(2, Body('history')),
     __param(3, Body('lang')),
+    __param(4, CurrentUser('id')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, Array, Object]),
+    __metadata("design:paramtypes", [String, String, Array, Object, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "chatWithArticle", null);
 ArticlesController = __decorate([

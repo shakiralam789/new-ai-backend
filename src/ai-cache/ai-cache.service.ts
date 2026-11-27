@@ -8,6 +8,8 @@ export interface CacheOptions {
   tags?: string[];
   lockWaitMs?: number;
   lockTtlSeconds?: number;
+  onHit?: (latencyMs: number) => void;
+  onMiss?: (aiDurationMs: number, result: any) => void;
 }
 
 export interface AiCacheMetrics {
@@ -137,6 +139,11 @@ export class AiCacheService implements OnModuleDestroy {
         if (cachedRaw) {
           const latency = Date.now() - startTime;
           await this.recordHit(key, latency);
+          if (options.onHit) {
+            try {
+              options.onHit(latency);
+            } catch {}
+          }
           try {
             return JSON.parse(cachedRaw) as T;
           } catch {
@@ -241,6 +248,11 @@ export class AiCacheService implements OnModuleDestroy {
             }
           }
           await this.recordMiss(key, aiDuration, serialized.length);
+          if (options.onMiss) {
+            try {
+              options.onMiss(aiDuration, result);
+            } catch {}
+          }
           return result;
         }
 

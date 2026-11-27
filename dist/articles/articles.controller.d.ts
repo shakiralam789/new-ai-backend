@@ -58,9 +58,9 @@ export declare class ArticlesController {
             evidence: {
                 id: string;
                 evidence: string;
-                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
+                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
@@ -87,6 +87,7 @@ export declare class ArticlesController {
         createdAt: Date;
         updatedAt: Date;
         summary: string | null;
+        status: import("@prisma/client").$Enums.ArticleStatus;
         modelVersion: string | null;
         titleBn: string | null;
         summaryBn: string | null;
@@ -106,7 +107,6 @@ export declare class ArticlesController {
         language: string;
         publishedAt: Date | null;
         ingestedAt: Date;
-        status: import("@prisma/client").$Enums.ArticleStatus;
         nationalScore: number;
         freshnessScore: number;
         qualityScore: number;
@@ -114,7 +114,7 @@ export declare class ArticlesController {
         duplicateOfId: string | null;
         processingError: string | null;
     }>;
-    translateArticle(id: string, targetLang?: string): Promise<{
+    translateArticle(id: string, targetLang?: string, userId?: string): Promise<{
         titleBn: string;
         summaryBn: string;
         contentBn: string;
@@ -230,7 +230,7 @@ export declare class ArticlesController {
     chatWithArticle(id: string, message: string, history?: Array<{
         role: 'user' | 'assistant';
         content: string;
-    }>, lang?: string): Promise<{
+    }>, lang?: string, userId?: string): Promise<{
         reply: string;
     }>;
 }

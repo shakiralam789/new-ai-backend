@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
+import { AiUsageService } from './ai-usage.service.js';
 export interface IntelligenceDossier {
     whatHappened: string;
     whyItHappened: string;
@@ -15,10 +16,11 @@ export interface IntelligenceDossier {
 export declare class AiService {
     private readonly config;
     private readonly cache;
+    private readonly usage;
     private readonly logger;
     private genAI;
     private readonly candidateModels;
-    constructor(config: ConfigService, cache: AiCacheService);
+    constructor(config: ConfigService, cache: AiCacheService, usage: AiUsageService);
     private initGemini;
     isAvailable(): boolean;
     generateIntelligence(title: string, summary: string, sourceName: string): Promise<IntelligenceDossier | null>;
@@ -111,5 +113,5 @@ export declare class AiService {
     }, userMessage: string, history?: Array<{
         role: 'user' | 'assistant';
         content: string;
-    }>, lang?: string): Promise<string>;
+    }>, lang?: string, userId?: string | null): Promise<string>;
 }

@@ -5,6 +5,8 @@ export interface CacheOptions {
     tags?: string[];
     lockWaitMs?: number;
     lockTtlSeconds?: number;
+    onHit?: (latencyMs: number) => void;
+    onMiss?: (aiDurationMs: number, result: any) => void;
 }
 export interface AiCacheMetrics {
     totalRequests: number;
