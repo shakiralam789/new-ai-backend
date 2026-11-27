@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
+import { AiCacheService } from '../ai-cache/ai-cache.service.js';
 import { execSync } from 'child_process';
 
 @Injectable()
@@ -10,6 +11,7 @@ export class ArticlesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiService: AiService,
+    private readonly cache: AiCacheService,
   ) {}
 
   /**
@@ -175,86 +177,126 @@ export class ArticlesService {
 
     // Date filtering
     const dateFilter = await this.getDateFilter(params.date);
-    if (dateFilter) {
-      where.publishedAt = {
-        gte: dateFilter.gte,
-        lte: dateFilter.lte,
-      };
-    }
+    const dateKey = dateFilter ? dateFilter.dateStr : 'all';
 
-    // If user has defined interests, bring articles that match those topics
-    if (userInterestSlugs.length > 0) {
-      where.topics = {
-        some: {
-          topic: { in: userInterestSlugs },
-        },
-      };
-    }
+    // Shared Topic Content Cache:
+    // If the user has interest slugs, fetch candidates per topic utilizing shared caching.
+    // If user has no interests, fetch top national candidates.
+    const topicCandidatesMap = new Map<string, any>();
 
-    let [articles, total] = await Promise.all([
-      this.prisma.article.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: [{ publishedAt: 'desc' }, { nationalScore: 'desc' }],
-        include: {
-          source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-          topics: { select: { topic: true, confidence: true } },
-          analyses: true,
-        },
-      }),
-      this.prisma.article.count({ where }),
-    ]);
-
-    // If matching articles count is low, supplement with top national articles
-    if (articles.length < limit && userInterestSlugs.length > 0) {
-      const existingIds = articles.map((a) => a.id);
-      const remaining = limit - articles.length;
-      const fallbackWhere: Record<string, unknown> = {
-        status: 'PUBLISHED',
-        id: { notIn: existingIds },
-      };
-      if (dateFilter) {
-        fallbackWhere.publishedAt = {
-          gte: dateFilter.gte,
-          lte: dateFilter.lte,
-        };
-      }
-      const [fallbackArticles, fallbackCount] = await Promise.all([
-        this.prisma.article.findMany({
-          where: fallbackWhere,
-          take: remaining,
-          orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
-          include: {
-            source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-            topics: { select: { topic: true, confidence: true } },
-            analyses: true,
+    // Shared topic lookup helper with Redis caching
+    const getCachedTopicArticles = async (topic: string): Promise<any[]> => {
+      const cacheKey = `ai:feed:topic:${topic}:${dateKey}`;
+      return (
+        (await this.cache.getOrSet(
+          cacheKey,
+          async () => {
+            const topicWhere: Record<string, unknown> = {
+              status: 'PUBLISHED',
+              topics: { some: { topic } },
+            };
+            if (dateFilter) {
+              topicWhere.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
+            }
+            return this.prisma.article.findMany({
+              where: topicWhere,
+              take: 50,
+              orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
+              include: {
+                source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                topics: { select: { topic: true, confidence: true } },
+                analyses: true,
+              },
+            });
           },
-        }),
-        this.prisma.article.count({ where: fallbackWhere }),
-      ]);
-      articles = [...articles, ...fallbackArticles];
-      total = total + fallbackCount;
+          { ttlSeconds: 300, tags: [`feed:${dateKey}`] }, // 5 mins cache for dynamic breaking news
+        )) || []
+      );
+    };
+
+    if (userInterestSlugs.length > 0) {
+      // Parallel retrieval from shared topic caches
+      const topicResults = await Promise.all(
+        userInterestSlugs.map((slug) => getCachedTopicArticles(slug)),
+      );
+      for (const list of topicResults) {
+        for (const art of list) {
+          if (!topicCandidatesMap.has(art.id)) {
+            topicCandidatesMap.set(art.id, art);
+          }
+        }
+      }
     }
 
-    // Attach AI personalization metadata
-    const enriched = articles.map((art) => {
+    // Top national fallback pool shared cache
+    const getCachedNationalArticles = async (): Promise<any[]> => {
+      const cacheKey = `ai:feed:national:${dateKey}`;
+      return (
+        (await this.cache.getOrSet(
+          cacheKey,
+          async () => {
+            const natWhere: Record<string, unknown> = { status: 'PUBLISHED' };
+            if (dateFilter) {
+              natWhere.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
+            }
+            return this.prisma.article.findMany({
+              where: natWhere,
+              take: 60,
+              orderBy: [{ nationalScore: 'desc' }, { publishedAt: 'desc' }],
+              include: {
+                source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                topics: { select: { topic: true, confidence: true } },
+                analyses: true,
+              },
+            });
+          },
+          { ttlSeconds: 300, tags: [`feed:${dateKey}`] },
+        )) || []
+      );
+    };
+
+    const nationalPool = await getCachedNationalArticles();
+    for (const art of nationalPool) {
+      if (!topicCandidatesMap.has(art.id)) {
+        topicCandidatesMap.set(art.id, art);
+      }
+    }
+
+    // ─── Individual User Personalization & Scoring ───────────────────────────
+    // Score each candidate article individually based on user's exact interest matches
+    const allCandidates = Array.from(topicCandidatesMap.values());
+    const scoredCandidates = allCandidates.map((art) => {
       const matched = art.topics
-        .filter((t) => userInterestSlugs.includes(t.topic))
-        .map((t) => t.topic);
+        ? art.topics.filter((t: any) => userInterestSlugs.includes(t.topic)).map((t: any) => t.topic)
+        : [];
 
       const isMatch = matched.length > 0;
+      // Personalization score: matched interests boost + national score + recency
+      const matchScore = matched.length * 100;
+      const baseScore = Number(art.nationalScore || 0);
+      const pubTime = new Date(art.publishedAt || art.createdAt).getTime();
+      const userPersonalizedRank = matchScore + baseScore * 10 + Math.floor(pubTime / 1000000);
+
       return {
         ...art,
         isAiRecommended: isMatch,
         matchedInterests: matched,
         recommendationReason: isMatch
-          ? `Matched your interest: ${matched.map((m) => m.replace(/-/g, ' ')).join(', ')}`
+          ? `Matched your interest: ${matched.map((m: string) => m.replace(/-/g, ' ')).join(', ')}`
           : 'Trending Bangladesh Intelligence',
+        _rankScore: userPersonalizedRank,
       };
     });
 
-    const translatedEnriched = await this.ensureTranslations(enriched, params.lang);
+    // Sort according to user's personalized ranking
+    scoredCandidates.sort((a, b) => b._rankScore - a._rankScore);
+
+    const total = scoredCandidates.length;
+    const paginated = scoredCandidates.slice(skip, skip + limit);
+
+    // Clean internal ranking field
+    const cleaned = paginated.map(({ _rankScore, ...rest }) => rest);
+    const translatedEnriched = await this.ensureTranslations(cleaned, params.lang);
 
     return {
       data: translatedEnriched,
@@ -384,120 +426,60 @@ export class ArticlesService {
     const isDefaultBangla = (article.language === 'bn') || /[\u0980-\u09FF]/.test(article.title);
     const firstAnalysis = article.analyses?.[0];
 
-    if (targetLang === 'bn') {
-      // If article is default Bangla, do NOT translate it to Bangla; return original directly
-      if (isDefaultBangla) {
-        return {
-          titleBn: article.title,
-          summaryBn: article.summary,
-          contentBn: article.content,
-          title: article.title,
-          summary: article.summary,
-          content: article.content,
-          dossierBn: firstAnalysis
-            ? {
-                whatHappened: firstAnalysis.whatChanged,
-                whyItHappened: firstAnalysis.whyItMatters,
-                bdImplications: firstAnalysis.bdImplications,
-                careerBusinessImpact:
-                  firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
-                whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
-                indicatorsToWatch: firstAnalysis.whatToMonitor,
-              }
-            : undefined,
-        };
-      }
+    // Single-Flight Distributed Key for concurrent translation requests across all users
+    const coalesceKey = `ai:coalesce:translate:${id}:${targetLang}`;
 
-      // If already cached in Bangla in DB
-      if (article.titleBn && (article as any).contentBn && /[\u0980-\u09FF]/.test((article as any).contentBn)) {
-        return {
-          titleBn: article.titleBn,
-          summaryBn: article.summaryBn || article.summary,
-          contentBn: (article as any).contentBn,
-          title: article.titleBn,
-          summary: article.summaryBn || article.summary,
-          content: (article as any).contentBn,
-          dossierBn: firstAnalysis
-            ? {
-                whatHappened: firstAnalysis.whatChanged,
-                whyItHappened: firstAnalysis.whyItMatters,
-                bdImplications: firstAnalysis.bdImplications,
-                careerBusinessImpact:
-                  firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
-                whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
-                indicatorsToWatch: firstAnalysis.whatToMonitor,
-              }
-            : undefined,
-        };
-      }
-
-      const dossierInput = firstAnalysis
-        ? {
-            whatHappened: firstAnalysis.whatChanged,
-            whyItHappened: firstAnalysis.whyItMatters,
-            bdImplications: firstAnalysis.bdImplications,
-            careerBusinessImpact:
-              firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
-            whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
-            indicatorsToWatch: firstAnalysis.whatToMonitor,
+    return this.cache.getOrSet(
+      coalesceKey,
+      async () => {
+        if (targetLang === 'bn') {
+          // If article is default Bangla, do NOT translate it to Bangla; return original directly
+          if (isDefaultBangla) {
+            return {
+              titleBn: article.title,
+              summaryBn: article.summary,
+              contentBn: article.content,
+              title: article.title,
+              summary: article.summary,
+              content: article.content,
+              dossierBn: firstAnalysis
+                ? {
+                    whatHappened: firstAnalysis.whatChanged,
+                    whyItHappened: firstAnalysis.whyItMatters,
+                    bdImplications: firstAnalysis.bdImplications,
+                    careerBusinessImpact:
+                      firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                    whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                    indicatorsToWatch: firstAnalysis.whatToMonitor,
+                  }
+                : undefined,
+            };
           }
-        : null;
 
-      const translation = await this.aiService.translateArticleToBangla({
-        title: article.titleBn || article.title,
-        summary: article.summaryBn || article.summary,
-        content: article.content,
-        dossier: dossierInput,
-      });
+          // If already cached in Bangla in DB
+          if (article.titleBn && (article as any).contentBn && /[\u0980-\u09FF]/.test((article as any).contentBn)) {
+            return {
+              titleBn: article.titleBn,
+              summaryBn: article.summaryBn || article.summary,
+              contentBn: (article as any).contentBn,
+              title: article.titleBn,
+              summary: article.summaryBn || article.summary,
+              content: (article as any).contentBn,
+              dossierBn: firstAnalysis
+                ? {
+                    whatHappened: firstAnalysis.whatChanged,
+                    whyItHappened: firstAnalysis.whyItMatters,
+                    bdImplications: firstAnalysis.bdImplications,
+                    careerBusinessImpact:
+                      firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                    whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                    indicatorsToWatch: firstAnalysis.whatToMonitor,
+                  }
+                : undefined,
+            };
+          }
 
-      if (translation) {
-        // Cache translated titleBn, summaryBn, and contentBn in DB
-        const updateData: Record<string, any> = {
-          titleBn: translation.titleBn,
-          summaryBn: translation.summaryBn,
-        };
-
-        if (translation.contentBn) {
-          updateData.contentBn = translation.contentBn;
-        }
-
-        this.prisma.article
-          .update({
-            where: { id },
-            data: updateData,
-          })
-          .catch((err) => this.logger.warn(`Failed to cache translated titleBn/contentBn: ${err.message}`));
-
-        if (firstAnalysis && translation.dossierBn) {
-          const d = translation.dossierBn;
-          this.prisma.articleAnalysis
-            .update({
-              where: { id: firstAnalysis.id },
-              data: {
-                whatChanged: d.whatHappened || firstAnalysis.whatChanged,
-                whyItMatters: d.whyItHappened || firstAnalysis.whyItMatters,
-                bdImplications: d.bdImplications || firstAnalysis.bdImplications,
-                firstOrderEffects: d.careerBusinessImpact ? [d.careerBusinessImpact] : firstAnalysis.firstOrderEffects,
-                secondOrderEffects: d.whatHappensNext ? [d.whatHappensNext] : firstAnalysis.secondOrderEffects,
-                whatToMonitor: d.indicatorsToWatch || firstAnalysis.whatToMonitor,
-              },
-            })
-            .catch((err) => this.logger.warn(`Failed to update analysis in Bangla: ${err.message}`));
-        }
-
-        return translation;
-      }
-    } else if (targetLang === 'en') {
-      // If article is default English, do NOT translate it to English; return original directly
-      if (!isDefaultBangla) {
-        return {
-          titleEn: article.title,
-          summaryEn: article.summary,
-          contentEn: article.content,
-          title: article.title,
-          summary: article.summary,
-          content: article.content,
-          dossierEn: firstAnalysis
+          const dossierInput = firstAnalysis
             ? {
                 whatHappened: firstAnalysis.whatChanged,
                 whyItHappened: firstAnalysis.whyItMatters,
@@ -507,87 +489,156 @@ export class ArticlesService {
                 whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
                 indicatorsToWatch: firstAnalysis.whatToMonitor,
               }
-            : undefined,
-        };
-      }
+            : null;
 
-      // If already cached in English in DB
-      if (article.titleEn && article.contentEn) {
+          const translation = await this.aiService.translateArticleToBangla({
+            title: article.titleBn || article.title,
+            summary: article.summaryBn || article.summary,
+            content: article.content,
+            dossier: dossierInput,
+          });
+
+          if (translation) {
+            // Cache translated titleBn, summaryBn, and contentBn in DB
+            const updateData: Record<string, any> = {
+              titleBn: translation.titleBn,
+              summaryBn: translation.summaryBn,
+            };
+
+            if (translation.contentBn) {
+              updateData.contentBn = translation.contentBn;
+            }
+
+            this.prisma.article
+              .update({
+                where: { id },
+                data: updateData,
+              })
+              .catch((err) => this.logger.warn(`Failed to cache translated titleBn/contentBn: ${err.message}`));
+
+            if (firstAnalysis && translation.dossierBn) {
+              const d = translation.dossierBn;
+              this.prisma.articleAnalysis
+                .update({
+                  where: { id: firstAnalysis.id },
+                  data: {
+                    whatChanged: d.whatHappened || firstAnalysis.whatChanged,
+                    whyItMatters: d.whyItHappened || firstAnalysis.whyItMatters,
+                    bdImplications: d.bdImplications || firstAnalysis.bdImplications,
+                    firstOrderEffects: d.careerBusinessImpact ? [d.careerBusinessImpact] : firstAnalysis.firstOrderEffects,
+                    secondOrderEffects: d.whatHappensNext ? [d.whatHappensNext] : firstAnalysis.secondOrderEffects,
+                    whatToMonitor: d.indicatorsToWatch || firstAnalysis.whatToMonitor,
+                  },
+                })
+                .catch((err) => this.logger.warn(`Failed to update analysis in Bangla: ${err.message}`));
+            }
+
+            return translation;
+          }
+        } else if (targetLang === 'en') {
+          // If article is default English, do NOT translate it to English; return original directly
+          if (!isDefaultBangla) {
+            return {
+              titleEn: article.title,
+              summaryEn: article.summary,
+              contentEn: article.content,
+              title: article.title,
+              summary: article.summary,
+              content: article.content,
+              dossierEn: firstAnalysis
+                ? {
+                    whatHappened: firstAnalysis.whatChanged,
+                    whyItHappened: firstAnalysis.whyItMatters,
+                    bdImplications: firstAnalysis.bdImplications,
+                    careerBusinessImpact:
+                      firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                    whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                    indicatorsToWatch: firstAnalysis.whatToMonitor,
+                  }
+                : undefined,
+            };
+          }
+
+          // If already cached in English in DB
+          if (article.titleEn && article.contentEn) {
+            return {
+              titleEn: article.titleEn,
+              summaryEn: article.summaryEn || article.summary,
+              contentEn: article.contentEn || article.content,
+              title: article.titleEn,
+              summary: article.summaryEn || article.summary,
+              content: article.contentEn || article.content,
+              dossierEn: firstAnalysis
+                ? {
+                    whatHappened: firstAnalysis.whatChanged,
+                    whyItHappened: firstAnalysis.whyItMatters,
+                    bdImplications: firstAnalysis.bdImplications,
+                    careerBusinessImpact:
+                      firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                    whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                    indicatorsToWatch: firstAnalysis.whatToMonitor,
+                  }
+                : undefined,
+            };
+          }
+
+          const dossierInput = firstAnalysis
+            ? {
+                whatHappened: firstAnalysis.whatChanged,
+                whyItHappened: firstAnalysis.whyItMatters,
+                bdImplications: firstAnalysis.bdImplications,
+                careerBusinessImpact:
+                  firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
+                whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
+                indicatorsToWatch: firstAnalysis.whatToMonitor,
+              }
+            : null;
+
+          const translation = await this.aiService.translateArticleToEnglish({
+            title: article.title,
+            summary: article.summary,
+            content: article.content,
+            dossier: dossierInput,
+          });
+
+          if (translation) {
+            // Cache translated titleEn, summaryEn, and contentEn in DB
+            const updateData: Record<string, any> = {
+              titleEn: translation.titleEn,
+              summaryEn: translation.summaryEn,
+              contentEn: translation.contentEn,
+            };
+
+            this.prisma.article
+              .update({
+                where: { id },
+                data: updateData,
+              })
+              .catch((err) => this.logger.warn(`Failed to cache translated titleEn/contentEn: ${err.message}`));
+
+            return {
+              ...translation,
+              title: translation.titleEn,
+              summary: translation.summaryEn,
+              content: translation.contentEn,
+            };
+          }
+        }
+
         return {
-          titleEn: article.titleEn,
+          titleBn: article.titleBn || article.title,
+          summaryBn: article.summaryBn || article.summary,
+          contentBn: article.content,
+          titleEn: article.titleEn || article.title,
           summaryEn: article.summaryEn || article.summary,
           contentEn: article.contentEn || article.content,
-          title: article.titleEn,
+          title: article.titleEn || article.title,
           summary: article.summaryEn || article.summary,
           content: article.contentEn || article.content,
-          dossierEn: firstAnalysis
-            ? {
-                whatHappened: firstAnalysis.whatChanged,
-                whyItHappened: firstAnalysis.whyItMatters,
-                bdImplications: firstAnalysis.bdImplications,
-                careerBusinessImpact:
-                  firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
-                whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
-                indicatorsToWatch: firstAnalysis.whatToMonitor,
-              }
-            : undefined,
         };
-      }
-
-      const dossierInput = firstAnalysis
-        ? {
-            whatHappened: firstAnalysis.whatChanged,
-            whyItHappened: firstAnalysis.whyItMatters,
-            bdImplications: firstAnalysis.bdImplications,
-            careerBusinessImpact:
-              firstAnalysis.opportunities?.[0] || firstAnalysis.firstOrderEffects?.[0],
-            whatHappensNext: firstAnalysis.secondOrderEffects?.[0],
-            indicatorsToWatch: firstAnalysis.whatToMonitor,
-          }
-        : null;
-
-      const translation = await this.aiService.translateArticleToEnglish({
-        title: article.title,
-        summary: article.summary,
-        content: article.content,
-        dossier: dossierInput,
-      });
-
-      if (translation) {
-        // Cache translated titleEn, summaryEn, and contentEn in DB
-        const updateData: Record<string, any> = {
-          titleEn: translation.titleEn,
-          summaryEn: translation.summaryEn,
-          contentEn: translation.contentEn,
-        };
-
-        this.prisma.article
-          .update({
-            where: { id },
-            data: updateData,
-          })
-          .catch((err) => this.logger.warn(`Failed to cache translated titleEn/contentEn: ${err.message}`));
-
-        return {
-          ...translation,
-          title: translation.titleEn,
-          summary: translation.summaryEn,
-          content: translation.contentEn,
-        };
-      }
-    }
-
-    return {
-      titleBn: article.titleBn || article.title,
-      summaryBn: article.summaryBn || article.summary,
-      contentBn: article.content,
-      titleEn: article.titleEn || article.title,
-      summaryEn: article.summaryEn || article.summary,
-      contentEn: article.contentEn || article.content,
-      title: article.titleEn || article.title,
-      summary: article.summaryEn || article.summary,
-      content: article.contentEn || article.content,
-    };
+      },
+      { ttlSeconds: 86400 * 30 },
+    );
   }
 
   /**

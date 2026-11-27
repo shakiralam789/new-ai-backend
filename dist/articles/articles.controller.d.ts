@@ -58,16 +58,15 @@ export declare class ArticlesController {
             evidence: {
                 id: string;
                 evidence: string;
+                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
-                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
             id: string;
             createdAt: Date;
             articleId: string;
-            confidenceLevel: string | null;
             modelVersion: string | null;
             bdImplications: string | null;
             whatChanged: string | null;
@@ -77,6 +76,7 @@ export declare class ArticlesController {
             risks: string[];
             opportunities: string[];
             timeHorizon: string | null;
+            confidenceLevel: string | null;
             missingInfo: string[];
             uncertainties: string[];
             alternativeExplanations: string[];
@@ -195,7 +195,7 @@ export declare class ArticlesController {
         content: string | null;
         dossierBn?: undefined;
         dossierEn?: undefined;
-    }>;
+    } | null>;
     save(userId: string, articleId: string): Promise<{
         id: string;
         createdAt: Date;

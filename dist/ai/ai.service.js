@@ -11,8 +11,10 @@ var AiService_1;
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { AiCacheService } from '../ai-cache/ai-cache.service.js';
 let AiService = AiService_1 = class AiService {
     config;
+    cache;
     logger = new Logger(AiService_1.name);
     genAI = null;
     candidateModels = [
@@ -22,8 +24,9 @@ let AiService = AiService_1 = class AiService {
         'gemini-3.5-flash-lite',
         'gemini-3.5-flash',
     ];
-    constructor(config) {
+    constructor(config, cache) {
         this.config = config;
+        this.cache = cache;
         this.initGemini();
     }
     initGemini() {
@@ -47,7 +50,12 @@ let AiService = AiService_1 = class AiService {
     async generateIntelligence(title, summary, sourceName) {
         if (!this.genAI)
             return null;
-        const prompt = `You are a senior strategic intelligence analyst specialized in Bangladesh (economic, career, and predictive radar).
+        const cacheKey = this.cache.generateKey('intelligence-dossier', {
+            version: 'v2',
+            sourceContent: { title, summary, sourceName },
+        });
+        return this.cache.getOrSet(cacheKey, async () => {
+            const prompt = `You are a senior strategic intelligence analyst specialized in Bangladesh (economic, career, and predictive radar).
 Analyze the following news item:
 Title: "${title}"
 Source: "${sourceName}"
@@ -66,68 +74,75 @@ Generate a 6-question strategic intelligence dossier in valid JSON matching this
 }
 Note: If the article is about wars, conflict, geopolitics, UN investigations, or foreign affairs, classify as 'global-affairs' or 'politics-governance', NEVER as 'sports'.
 Strictly output raw JSON matching this schema.`;
-        for (const modelName of this.candidateModels) {
-            try {
-                const model = this.genAI.getGenerativeModel({
-                    model: modelName,
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        temperature: 0.2,
-                        maxOutputTokens: 2048,
-                    },
-                });
-                const result = await model.generateContent(prompt);
-                const text = result.response.text();
-                const parsed = JSON.parse(text);
-                const allowedTopics = [
-                    'sports',
-                    'economy-inflation',
-                    'banking-finance',
-                    'forex-remittance',
-                    'jobs-recruitment',
-                    'politics-governance',
-                    'software-engineering',
-                    'ai-automation',
-                    'logistics-freight',
-                    'energy-fuel',
-                    'food-agriculture',
-                    'healthcare',
-                    'education',
-                    'infrastructure',
-                    'global-affairs',
-                    'culture-society',
-                ];
-                const validTopics = Array.isArray(parsed.topics)
-                    ? parsed.topics.filter((t) => allowedTopics.includes(t))
-                    : [];
-                this.logger.log(`✅ [AI Engine] Successfully generated strategic dossier via ${modelName} for "${title.slice(0, 45)}..."`);
-                return {
-                    whatHappened: parsed.whatHappened || summary,
-                    whyItHappened: parsed.whyItHappened || 'Market adjustment and regulatory governance.',
-                    bdImplications: parsed.bdImplications || 'Affects national economic momentum and public administrative clarity.',
-                    careerBusinessImpact: parsed.careerBusinessImpact || 'Market participants should assess operating cost impacts.',
-                    whatHappensNext: parsed.whatHappensNext || 'Further administrative guidance expected within the coming quarter.',
-                    indicatorsToWatch: Array.isArray(parsed.indicatorsToWatch) && parsed.indicatorsToWatch.length > 0
-                        ? parsed.indicatorsToWatch
-                        : ['Bangladesh Bank bulletins', 'Market prices'],
-                    topics: validTopics.length > 0 ? validTopics : undefined,
-                    confidenceLevel: 'high',
-                    sentiment: parsed.sentiment || 'NEUTRAL',
-                    modelVersion: modelName,
-                };
+            for (const modelName of this.candidateModels) {
+                try {
+                    const model = this.genAI.getGenerativeModel({
+                        model: modelName,
+                        generationConfig: {
+                            responseMimeType: 'application/json',
+                            temperature: 0.2,
+                            maxOutputTokens: 2048,
+                        },
+                    });
+                    const result = await model.generateContent(prompt);
+                    const text = result.response.text();
+                    const parsed = JSON.parse(text);
+                    const allowedTopics = [
+                        'sports',
+                        'economy-inflation',
+                        'banking-finance',
+                        'forex-remittance',
+                        'jobs-recruitment',
+                        'politics-governance',
+                        'software-engineering',
+                        'ai-automation',
+                        'logistics-freight',
+                        'energy-fuel',
+                        'food-agriculture',
+                        'healthcare',
+                        'education',
+                        'infrastructure',
+                        'global-affairs',
+                        'culture-society',
+                    ];
+                    const validTopics = Array.isArray(parsed.topics)
+                        ? parsed.topics.filter((t) => allowedTopics.includes(t))
+                        : [];
+                    this.logger.log(`✅ [AI Engine] Successfully generated strategic dossier via ${modelName} for "${title.slice(0, 45)}..."`);
+                    return {
+                        whatHappened: parsed.whatHappened || summary,
+                        whyItHappened: parsed.whyItHappened || 'Market adjustment and regulatory governance.',
+                        bdImplications: parsed.bdImplications || 'Affects national economic momentum and public administrative clarity.',
+                        careerBusinessImpact: parsed.careerBusinessImpact || 'Market participants should assess operating cost impacts.',
+                        whatHappensNext: parsed.whatHappensNext || 'Further administrative guidance expected within the coming quarter.',
+                        indicatorsToWatch: Array.isArray(parsed.indicatorsToWatch) && parsed.indicatorsToWatch.length > 0
+                            ? parsed.indicatorsToWatch
+                            : ['Bangladesh Bank bulletins', 'Market prices'],
+                        topics: validTopics.length > 0 ? validTopics : undefined,
+                        confidenceLevel: 'high',
+                        sentiment: parsed.sentiment || 'NEUTRAL',
+                        modelVersion: modelName,
+                    };
+                }
+                catch (err) {
+                    this.logger.warn(`AI model ${modelName} error: ${err.message}. Trying next candidate...`);
+                }
             }
-            catch (err) {
-                this.logger.warn(`AI model ${modelName} error: ${err.message}. Trying next candidate...`);
-            }
-        }
-        return null;
+            return null;
+        }, { ttlSeconds: 86400 * 30 });
     }
     async expandFullArticle(title, summary, sourceName, language = 'en') {
         if (!this.genAI)
             return null;
         const isBangla = language === 'bn' || /[\u0980-\u09FF]/.test(title);
         const targetLang = isBangla ? 'Bengali (বাংলা)' : 'English';
-        const prompt = `You are a professional senior news journalist reporting for an authoritative media outlet.
+        const cacheKey = this.cache.generateKey('article-expansion', {
+            targetLang: isBangla ? 'bn' : 'en',
+            version: 'v2',
+            sourceContent: { title, summary, sourceName },
+        });
+        return this.cache.getOrSet(cacheKey, async () => {
+            const prompt = `You are a professional senior news journalist reporting for an authoritative media outlet.
 We received an incoming news dispatch that currently has only a brief headline and summary teaser:
 Headline: "${title}"
 Source: "${sourceName}"
@@ -146,32 +161,44 @@ Requirements:
 2. The entire article MUST be written completely and fluently in ${targetLang}.
 3. Separate each paragraph strictly with two newlines (\\n\\n).
 4. Do NOT use markdown symbols, bold text, bullet points, asterisks, or headings (no #, no **). Write solely pure, well-crafted journalistic news prose.`;
-        for (const modelName of this.candidateModels) {
-            try {
-                const model = this.genAI.getGenerativeModel({
-                    model: modelName,
-                    generationConfig: {
-                        temperature: 0.35,
-                        maxOutputTokens: 2500,
-                    },
-                });
-                const result = await model.generateContent(prompt);
-                const text = result.response.text();
-                if (text && text.trim().length > 250) {
-                    this.logger.log(`✅ [AI Engine] Successfully generated full news article body (${text.length} chars) using ${modelName} for "${title.slice(0, 45)}..."`);
-                    return text.trim();
+            for (const modelName of this.candidateModels) {
+                try {
+                    const model = this.genAI.getGenerativeModel({
+                        model: modelName,
+                        generationConfig: {
+                            temperature: 0.35,
+                            maxOutputTokens: 2500,
+                        },
+                    });
+                    const result = await model.generateContent(prompt);
+                    const text = result.response.text();
+                    if (text && text.trim().length > 250) {
+                        this.logger.log(`✅ [AI Engine] Successfully generated full news article body (${text.length} chars) using ${modelName} for "${title.slice(0, 45)}..."`);
+                        return text.trim();
+                    }
+                }
+                catch (err) {
+                    this.logger.warn(`AI model ${modelName} error during article expansion: ${err.message}. Trying next candidate...`);
                 }
             }
-            catch (err) {
-                this.logger.warn(`AI model ${modelName} error during article expansion: ${err.message}. Trying next candidate...`);
-            }
-        }
-        return null;
+            return null;
+        }, { ttlSeconds: 86400 * 30 });
     }
     async translateArticleToBangla(article) {
         if (!this.genAI)
             return null;
-        const prompt = `You are a professional senior bilingual news journalist and translator.
+        const cacheKey = this.cache.generateKey('article-translation-bn', {
+            targetLang: 'bn',
+            version: 'v2',
+            sourceContent: {
+                title: article.title,
+                summary: article.summary,
+                content: article.content ? article.content.slice(0, 3500) : '',
+                dossier: article.dossier,
+            },
+        });
+        return this.cache.getOrSet(cacheKey, async () => {
+            const prompt = `You are a professional senior bilingual news journalist and translator.
 Translate the following news dispatch and 6-question strategic briefing into fluent, natural, publication-grade Bengali (বাংলা).
 
 Title: "${article.title}"
@@ -199,39 +226,51 @@ CRITICAL FOR CONTENT: If the original content is brief, truncated, or fewer than
     "indicatorsToWatch": ["...", "..."]
   }
 }`;
-        for (const modelName of this.candidateModels) {
-            try {
-                const model = this.genAI.getGenerativeModel({
-                    model: modelName,
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        temperature: 0.25,
-                        maxOutputTokens: 3500,
-                    },
-                });
-                const result = await model.generateContent(prompt);
-                const text = result.response.text();
-                const parsed = JSON.parse(text);
-                if (parsed.titleBn) {
-                    this.logger.log(`✅ [AI Engine] Translated article to Bangla: "${parsed.titleBn.slice(0, 40)}..."`);
-                    return {
-                        titleBn: parsed.titleBn,
-                        summaryBn: parsed.summaryBn || parsed.titleBn,
-                        contentBn: parsed.contentBn || parsed.summaryBn,
-                        dossierBn: parsed.dossierBn,
-                    };
+            for (const modelName of this.candidateModels) {
+                try {
+                    const model = this.genAI.getGenerativeModel({
+                        model: modelName,
+                        generationConfig: {
+                            responseMimeType: 'application/json',
+                            temperature: 0.25,
+                            maxOutputTokens: 3500,
+                        },
+                    });
+                    const result = await model.generateContent(prompt);
+                    const text = result.response.text();
+                    const parsed = JSON.parse(text);
+                    if (parsed.titleBn) {
+                        this.logger.log(`✅ [AI Engine] Translated article to Bangla: "${parsed.titleBn.slice(0, 40)}..."`);
+                        return {
+                            titleBn: parsed.titleBn,
+                            summaryBn: parsed.summaryBn || parsed.titleBn,
+                            contentBn: parsed.contentBn || parsed.summaryBn,
+                            dossierBn: parsed.dossierBn,
+                        };
+                    }
+                }
+                catch (err) {
+                    this.logger.warn(`AI model ${modelName} error during translation: ${err.message}. Trying next...`);
                 }
             }
-            catch (err) {
-                this.logger.warn(`AI model ${modelName} error during translation: ${err.message}. Trying next...`);
-            }
-        }
-        return null;
+            return null;
+        }, { ttlSeconds: 86400 * 30 });
     }
     async translateArticleToEnglish(article) {
         if (!this.genAI)
             return null;
-        const prompt = `You are a professional senior bilingual news journalist and translator.
+        const cacheKey = this.cache.generateKey('article-translation-en', {
+            targetLang: 'en',
+            version: 'v2',
+            sourceContent: {
+                title: article.title,
+                summary: article.summary,
+                content: article.content ? article.content.slice(0, 3500) : '',
+                dossier: article.dossier,
+            },
+        });
+        return this.cache.getOrSet(cacheKey, async () => {
+            const prompt = `You are a professional senior bilingual news journalist and translator.
 Translate the following Bengali news dispatch and 6-question strategic briefing into fluent, natural, publication-grade English.
 
 Title: "${article.title}"
@@ -259,34 +298,35 @@ CRITICAL FOR CONTENT: If the original content is brief or truncated, EXPAND it i
     "indicatorsToWatch": ["...", "..."]
   }
 }`;
-        for (const modelName of this.candidateModels) {
-            try {
-                const model = this.genAI.getGenerativeModel({
-                    model: modelName,
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        temperature: 0.25,
-                        maxOutputTokens: 3500,
-                    },
-                });
-                const result = await model.generateContent(prompt);
-                const text = result.response.text();
-                const parsed = JSON.parse(text);
-                if (parsed.titleEn) {
-                    this.logger.log(`✅ [AI Engine] Translated article to English: "${parsed.titleEn.slice(0, 40)}..."`);
-                    return {
-                        titleEn: parsed.titleEn,
-                        summaryEn: parsed.summaryEn || parsed.titleEn,
-                        contentEn: parsed.contentEn || parsed.summaryEn,
-                        dossierEn: parsed.dossierEn,
-                    };
+            for (const modelName of this.candidateModels) {
+                try {
+                    const model = this.genAI.getGenerativeModel({
+                        model: modelName,
+                        generationConfig: {
+                            responseMimeType: 'application/json',
+                            temperature: 0.25,
+                            maxOutputTokens: 3500,
+                        },
+                    });
+                    const result = await model.generateContent(prompt);
+                    const text = result.response.text();
+                    const parsed = JSON.parse(text);
+                    if (parsed.titleEn) {
+                        this.logger.log(`✅ [AI Engine] Translated article to English: "${parsed.titleEn.slice(0, 40)}..."`);
+                        return {
+                            titleEn: parsed.titleEn,
+                            summaryEn: parsed.summaryEn || parsed.titleEn,
+                            contentEn: parsed.contentEn || parsed.summaryEn,
+                            dossierEn: parsed.dossierEn,
+                        };
+                    }
+                }
+                catch (err) {
+                    this.logger.warn(`AI model ${modelName} error during English translation: ${err.message}. Trying next...`);
                 }
             }
-            catch (err) {
-                this.logger.warn(`AI model ${modelName} error during English translation: ${err.message}. Trying next...`);
-            }
-        }
-        return null;
+            return null;
+        }, { ttlSeconds: 86400 * 30 });
     }
     async batchTranslateHeadlinesToEnglish(articles) {
         if (!this.genAI || articles.length === 0)
@@ -379,11 +419,22 @@ Instructions:
     async generateStrategicQuestions(article, targetLang = 'en') {
         if (!this.genAI)
             return null;
-        const isBn = targetLang === 'bn';
-        const langInstruction = isBn
-            ? 'The questions, answers, and suggested inquiries MUST all be written completely and fluently in high-quality Bengali (বাংলা).'
-            : 'The questions, answers, and suggested inquiries MUST all be written completely and fluently in crisp, high-level publication English.';
-        const prompt = `You are a senior strategic intelligence analyst specialized in Bangladesh economic, national, and political affairs.
+        const cacheKey = this.cache.generateKey('strategic-questions', {
+            targetLang,
+            version: 'v2',
+            sourceContent: {
+                title: article.title,
+                summary: article.summary,
+                content: article.content ? article.content.slice(0, 3500) : '',
+                sourceName: article.sourceName,
+            },
+        });
+        return this.cache.getOrSet(cacheKey, async () => {
+            const isBn = targetLang === 'bn';
+            const langInstruction = isBn
+                ? 'The questions, answers, and suggested inquiries MUST all be written completely and fluently in high-quality Bengali (বাংলা).'
+                : 'The questions, answers, and suggested inquiries MUST all be written completely and fluently in crisp, high-level publication English.';
+            const prompt = `You are a senior strategic intelligence analyst specialized in Bangladesh economic, national, and political affairs.
 Analyze this specific news report:
 Headline: "${article.title}"
 Source: "${article.sourceName || 'News Media'}"
@@ -423,35 +474,36 @@ Strictly output a valid JSON object matching this schema:
     "Specific dynamic inquiry 4 relating strictly to this report..."
   ]
 }`;
-        for (const modelName of this.candidateModels) {
-            try {
-                const model = this.genAI.getGenerativeModel({
-                    model: modelName,
-                    generationConfig: {
-                        responseMimeType: 'application/json',
-                        temperature: 0.25,
-                        maxOutputTokens: 2500,
-                    },
-                });
-                const result = await model.generateContent(prompt);
-                const text = result.response.text();
-                const parsed = JSON.parse(text);
-                if (parsed && Array.isArray(parsed.questions) && parsed.questions.length >= 2) {
-                    const inquiries = Array.isArray(parsed.suggestedInquiries) && parsed.suggestedInquiries.length > 0
-                        ? parsed.suggestedInquiries.slice(0, 4)
-                        : [];
-                    this.logger.log(`✅ [AI Engine] Generated 2 news-specific strategic questions & ${inquiries.length} dynamic inquiries via ${modelName}`);
-                    return {
-                        questions: parsed.questions.slice(0, 2),
-                        suggestedInquiries: inquiries,
-                    };
+            for (const modelName of this.candidateModels) {
+                try {
+                    const model = this.genAI.getGenerativeModel({
+                        model: modelName,
+                        generationConfig: {
+                            responseMimeType: 'application/json',
+                            temperature: 0.25,
+                            maxOutputTokens: 2500,
+                        },
+                    });
+                    const result = await model.generateContent(prompt);
+                    const text = result.response.text();
+                    const parsed = JSON.parse(text);
+                    if (parsed && Array.isArray(parsed.questions) && parsed.questions.length >= 2) {
+                        const inquiries = Array.isArray(parsed.suggestedInquiries) && parsed.suggestedInquiries.length > 0
+                            ? parsed.suggestedInquiries.slice(0, 4)
+                            : [];
+                        this.logger.log(`✅ [AI Engine] Generated 2 news-specific strategic questions & ${inquiries.length} dynamic inquiries via ${modelName}`);
+                        return {
+                            questions: parsed.questions.slice(0, 2),
+                            suggestedInquiries: inquiries,
+                        };
+                    }
+                }
+                catch (err) {
+                    this.logger.warn(`AI model ${modelName} error generating strategic questions: ${err.message}. Trying next...`);
                 }
             }
-            catch (err) {
-                this.logger.warn(`AI model ${modelName} error generating strategic questions: ${err.message}. Trying next...`);
-            }
-        }
-        return null;
+            return null;
+        }, { ttlSeconds: 86400 * 30 });
     }
     async chatWithArticle(article, userMessage, history = [], lang = 'en') {
         if (!this.genAI) {
@@ -461,7 +513,20 @@ Strictly output a valid JSON object matching this schema:
         }
         const isBn = lang === 'bn';
         const targetLang = isBn ? 'Bengali (বাংলা)' : 'English';
-        const prompt = `You are "Radar AI" (রাডার এআই), an elite strategic intelligence analyst and conversational assistant for the Bangladesh Intelligence Radar platform.
+        const isShareable = history.length <= 1;
+        const cacheKey = isShareable
+            ? this.cache.generateKey('article-chat', {
+                targetLang: lang,
+                version: 'v1',
+                sourceContent: {
+                    title: article.title,
+                    question: userMessage.trim().toLowerCase(),
+                    historySummary: history.map((h) => `${h.role}:${h.content.slice(0, 100)}`).join('|'),
+                },
+            })
+            : null;
+        const executeChat = async () => {
+            const prompt = `You are "Radar AI" (রাডার এআই), an elite strategic intelligence analyst and conversational assistant for the Bangladesh Intelligence Radar platform.
 The user is reading this specific news dispatch and is asking you questions about it:
 Headline: "${article.title}"
 Source: "${article.sourceName || 'Verified Source'}"
@@ -481,35 +546,42 @@ Guidelines:
 4. Strictly answer in ${targetLang}.
 5. Do NOT mention Google, Gemini, OpenAI, or other model names. Identify yourself solely as Radar AI if asked.
 6. Strictly DO NOT include any greetings, pleasantries, or salutations in your reply (never start with "Hello", "Hi", "Greetings", "আসসালামু আলাইকুম", "নমস্কার", "ধন্যবাদ", "Thank you", etc.). Dive directly into the substantive analysis.`;
-        for (const modelName of this.candidateModels) {
-            try {
-                const model = this.genAI.getGenerativeModel({
-                    model: modelName,
-                    generationConfig: {
-                        temperature: 0.35,
-                        maxOutputTokens: 2048,
-                    },
-                });
-                const result = await model.generateContent(prompt);
-                const text = result.response.text();
-                if (text && text.trim().length > 0) {
-                    let cleaned = text.trim();
-                    cleaned = cleaned.replace(/^(?:(?:hello|hi|greetings|dear user|welcome)[!.,:\s]*|(?:আসসালামু\s*আলাইকুম|নমস্কার|হ্যালো|স্বাগতম|ধন্যবাদ)[!.,:\s]*)+/i, '');
-                    return cleaned.trim();
+            for (const modelName of this.candidateModels) {
+                try {
+                    const model = this.genAI.getGenerativeModel({
+                        model: modelName,
+                        generationConfig: {
+                            temperature: 0.35,
+                            maxOutputTokens: 2048,
+                        },
+                    });
+                    const result = await model.generateContent(prompt);
+                    const text = result.response.text();
+                    if (text && text.trim().length > 0) {
+                        let cleaned = text.trim();
+                        cleaned = cleaned.replace(/^(?:(?:hello|hi|greetings|dear user|welcome)[!.,:\s]*|(?:আসসালামু\s*আলাইকুম|নমস্কার|হ্যালো|স্বাগতম|ধন্যবাদ)[!.,:\s]*)+/i, '');
+                        return cleaned.trim();
+                    }
+                }
+                catch (err) {
+                    this.logger.warn(`AI model ${modelName} error during chat: ${err.message}. Trying next...`);
                 }
             }
-            catch (err) {
-                this.logger.warn(`AI model ${modelName} error during chat: ${err.message}. Trying next...`);
-            }
+            return isBn
+                ? 'দুঃখিত, এআই এই মুহূর্তে উত্তর দিতে পারছে না। অনুগ্রহ করে আবার চেষ্টা করুন।'
+                : 'Sorry, unable to generate a response at this moment. Please try again.';
+        };
+        if (cacheKey) {
+            const cached = await this.cache.getOrSet(cacheKey, executeChat, { ttlSeconds: 86400 * 7 });
+            return cached || (await executeChat());
         }
-        return isBn
-            ? 'দুঃখিত, এআই এই মুহূর্তে উত্তর দিতে পারছে না। অনুগ্রহ করে আবার চেষ্টা করুন।'
-            : 'Sorry, unable to generate a response at this moment. Please try again.';
+        return executeChat();
     }
 };
 AiService = AiService_1 = __decorate([
     Injectable(),
-    __metadata("design:paramtypes", [ConfigService])
+    __metadata("design:paramtypes", [ConfigService,
+        AiCacheService])
 ], AiService);
 export { AiService };
 //# sourceMappingURL=ai.service.js.map

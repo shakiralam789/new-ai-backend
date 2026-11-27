@@ -1,10 +1,12 @@
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
+import { AiCacheService } from '../ai-cache/ai-cache.service.js';
 export declare class ArticlesService {
     private readonly prisma;
     private readonly aiService;
+    private readonly cache;
     private readonly logger;
-    constructor(prisma: PrismaService, aiService: AiService);
+    constructor(prisma: PrismaService, aiService: AiService, cache: AiCacheService);
     getDateFilter(dateStr?: string): Promise<{
         gte: Date;
         lte: Date;
@@ -71,16 +73,15 @@ export declare class ArticlesService {
             evidence: {
                 id: string;
                 evidence: string;
+                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
-                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
             id: string;
             createdAt: Date;
             articleId: string;
-            confidenceLevel: string | null;
             modelVersion: string | null;
             bdImplications: string | null;
             whatChanged: string | null;
@@ -90,6 +91,7 @@ export declare class ArticlesService {
             risks: string[];
             opportunities: string[];
             timeHorizon: string | null;
+            confidenceLevel: string | null;
             missingInfo: string[];
             uncertainties: string[];
             alternativeExplanations: string[];
@@ -209,7 +211,7 @@ export declare class ArticlesService {
         content: string | null;
         dossierBn?: undefined;
         dossierEn?: undefined;
-    }>;
+    } | null>;
     enrichArticleContent(article: {
         id: string;
         title: string;
