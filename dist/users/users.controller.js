@@ -10,16 +10,19 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Get, Patch, Post, Body, Param, Query, } from '@nestjs/common';
+import { Controller, Get, Patch, Post, Body, Param, Query, BadRequestException, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
+import { PermissionsService } from '../permissions/permissions.service.js';
 import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 import { UserRole } from '@prisma/client';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 let UsersController = class UsersController {
     usersService;
-    constructor(usersService) {
+    permissionsService;
+    constructor(usersService, permissionsService) {
         this.usersService = usersService;
+        this.permissionsService = permissionsService;
     }
     async getMyProfile(userId) {
         return this.usersService.getUserProfile(userId);
@@ -32,6 +35,15 @@ let UsersController = class UsersController {
     }
     async changePassword(userId, body) {
         return this.usersService.changePassword(userId, body.currentPassword, body.newPassword);
+    }
+    async getMyInvitations(userId, email) {
+        return this.permissionsService.getPendingInvitationsForUser(email, userId);
+    }
+    async acceptMyInvitation(userId, id) {
+        return this.permissionsService.acceptInvitation(id, userId);
+    }
+    async declineMyInvitation(userId, id) {
+        return this.permissionsService.declineInvitation(id, userId);
     }
     async getPreferences(userId) {
         return this.usersService.getPreferences(userId);
@@ -49,7 +61,7 @@ let UsersController = class UsersController {
         return this.usersService.getUserProfile(id);
     }
     async updateRole(id, role) {
-        return this.usersService.updateUserRole(id, role);
+        throw new BadRequestException('Direct role assignment on general readers is disabled. Administrative roles must be assigned via Team Invitations or Direct Create in /admin/team.');
     }
     async updateStatus(id, isActive) {
         return this.usersService.updateUserStatus(id, isActive);
@@ -90,6 +102,33 @@ __decorate([
     __metadata("design:paramtypes", [String, ChangePasswordDto]),
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "changePassword", null);
+__decorate([
+    Get('users/me/team-invitations'),
+    ApiOperation({ summary: 'Get pending team invitations for current user' }),
+    __param(0, CurrentUser('id')),
+    __param(1, CurrentUser('email')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "getMyInvitations", null);
+__decorate([
+    Post('users/me/team-invitations/:id/accept'),
+    ApiOperation({ summary: 'Accept a pending team invitation' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "acceptMyInvitation", null);
+__decorate([
+    Post('users/me/team-invitations/:id/decline'),
+    ApiOperation({ summary: 'Decline a pending team invitation' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String]),
+    __metadata("design:returntype", Promise)
+], UsersController.prototype, "declineMyInvitation", null);
 __decorate([
     Get('users/me/preferences'),
     ApiOperation({ summary: 'Get current user preferences' }),
@@ -143,7 +182,7 @@ __decorate([
     Patch('admin/users/:id/role'),
     Roles('ADMIN'),
     RequirePermissions('manage_users'),
-    ApiOperation({ summary: 'Superadmin: Update user role (USER, EDITOR, ADMIN)' }),
+    ApiOperation({ summary: 'Role assignment is exclusively managed in /admin/team' }),
     __param(0, Param('id')),
     __param(1, Body('role')),
     __metadata("design:type", Function),
@@ -165,7 +204,8 @@ UsersController = __decorate([
     ApiTags('Users'),
     ApiBearerAuth(),
     Controller('api/v1'),
-    __metadata("design:paramtypes", [UsersService])
+    __metadata("design:paramtypes", [UsersService,
+        PermissionsService])
 ], UsersController);
 export { UsersController };
 //# sourceMappingURL=users.controller.js.map

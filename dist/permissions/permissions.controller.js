@@ -10,10 +10,10 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Get, Post, Patch, Delete, Body, Param, } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { PermissionsService } from './permissions.service.js';
-import { Roles } from '../common/decorators/index.js';
+import { Roles, Public, CurrentUser } from '../common/decorators/index.js';
 let PermissionsController = class PermissionsController {
     permissionsService;
     constructor(permissionsService) {
@@ -45,6 +45,30 @@ let PermissionsController = class PermissionsController {
     }
     async removeTeamMember(id) {
         return this.permissionsService.removeTeamMember(id);
+    }
+    async searchUsers(search, q) {
+        return this.permissionsService.searchUsersForInvite(search || q || '');
+    }
+    async inviteExistingUser(inviterId, body) {
+        return this.permissionsService.inviteExistingUser(inviterId, body);
+    }
+    async directCreateTeamMember(inviterId, body) {
+        return this.permissionsService.directCreateTeamMember(inviterId, body);
+    }
+    async getAllInvitations() {
+        return this.permissionsService.getAllInvitations();
+    }
+    async revokeInvitation(id) {
+        return this.permissionsService.revokeInvitation(id);
+    }
+    async resendInvitation(id) {
+        return this.permissionsService.resendInvitation(id);
+    }
+    async getInvitationByToken(token) {
+        return this.permissionsService.getInvitationByToken(token);
+    }
+    async setPasswordForInvitation(token, body) {
+        return this.permissionsService.setPasswordForInvitation(token, body.password);
     }
 };
 __decorate([
@@ -127,6 +151,81 @@ __decorate([
     __metadata("design:paramtypes", [String]),
     __metadata("design:returntype", Promise)
 ], PermissionsController.prototype, "removeTeamMember", null);
+__decorate([
+    Get('search-users'),
+    Roles('SUPER_ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Dedicated API search registered users by email or name' }),
+    __param(0, Query('search')),
+    __param(1, Query('q')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, String]),
+    __metadata("design:returntype", Promise)
+], PermissionsController.prototype, "searchUsers", null);
+__decorate([
+    Post('invite'),
+    Roles('SUPER_ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Method 1 - Invite existing user to join Admin Team' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], PermissionsController.prototype, "inviteExistingUser", null);
+__decorate([
+    Post('direct-create'),
+    Roles('SUPER_ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Method 2 - Direct create brand new team member' }),
+    __param(0, CurrentUser('id')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], PermissionsController.prototype, "directCreateTeamMember", null);
+__decorate([
+    Get('invitations'),
+    Roles('SUPER_ADMIN'),
+    ApiOperation({ summary: 'Superadmin: List all pending and historical team invitations' }),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", []),
+    __metadata("design:returntype", Promise)
+], PermissionsController.prototype, "getAllInvitations", null);
+__decorate([
+    Delete('invitations/:id'),
+    Roles('SUPER_ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Revoke a pending team invitation' }),
+    __param(0, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], PermissionsController.prototype, "revokeInvitation", null);
+__decorate([
+    Post('invitations/:id/resend'),
+    Roles('SUPER_ADMIN'),
+    ApiOperation({ summary: 'Superadmin: Resend a team invitation email' }),
+    __param(0, Param('id')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], PermissionsController.prototype, "resendInvitation", null);
+__decorate([
+    Public(),
+    Get('invitations/token/:token'),
+    ApiOperation({ summary: 'Public: Inspect invitation details for email acceptance link' }),
+    __param(0, Param('token')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String]),
+    __metadata("design:returntype", Promise)
+], PermissionsController.prototype, "getInvitationByToken", null);
+__decorate([
+    Public(),
+    Post('invitations/token/:token/set-password'),
+    ApiOperation({ summary: 'Public: Set password for direct team onboarding' }),
+    __param(0, Param('token')),
+    __param(1, Body()),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:returntype", Promise)
+], PermissionsController.prototype, "setPasswordForInvitation", null);
 PermissionsController = __decorate([
     ApiTags('Permissions & Team'),
     ApiBearerAuth(),

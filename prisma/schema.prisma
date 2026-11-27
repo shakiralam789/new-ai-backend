@@ -55,6 +55,8 @@ model User {
   watchlists    Watchlist[]
   notifications Notification[]
   aiRequests    AiRequestLog[]
+  teamInvitationsReceived TeamInvitation[] @relation("InvitedUser")
+  teamInvitationsSent     TeamInvitation[] @relation("InvitationsSent")
 
   @@map("users")
 }
@@ -738,6 +740,7 @@ model CustomRole {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   users User[]
+  invitations TeamInvitation[]
 
   @@map("custom_roles")
 }
@@ -760,5 +763,35 @@ model OtpVerification {
   @@index([email, type])
   @@map("otp_verifications")
 }
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+  EXPIRED
+}
+
+model TeamInvitation {
+  id           String           @id @default(uuid())
+  email        String
+  userId       String?          @map("user_id")
+  customRoleId String?          @map("custom_role_id")
+  invitedById  String           @map("invited_by_id")
+  token        String           @unique
+  status             InvitationStatus @default(PENDING)
+  needsPasswordSetup Boolean          @default(false) @map("needs_password_setup")
+  expiresAt          DateTime         @map("expires_at")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  user         User?            @relation("InvitedUser", fields: [userId], references: [id], onDelete: Cascade)
+  invitedBy    User             @relation("InvitationsSent", fields: [invitedById], references: [id], onDelete: Cascade)
+  customRole   CustomRole?      @relation(fields: [customRoleId], references: [id], onDelete: SetNull)
+
+  @@index([email, status])
+  @@map("team_invitations")
+}
+
 
 

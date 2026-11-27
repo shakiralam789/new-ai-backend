@@ -5,9 +5,13 @@ import {
   ConflictException,
   BadRequestException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MailService } from '../mail/mail.service.js';
 import { UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'crypto';
 
 export interface SystemPermissionDef {
   key: string;
@@ -71,7 +75,12 @@ export const SYSTEM_PERMISSIONS: SystemPermissionDef[] = [
 export class PermissionsService {
   private readonly logger = new Logger(PermissionsService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailService: MailService,
+    private readonly configService: ConfigService,
+    private readonly jwtService: JwtService,
+  ) {}
 
   /**
    * Auto-seed default custom roles (Administrator, Content Editor, Analyst) if none exist
@@ -380,6 +389,502 @@ export class PermissionsService {
     return this.prisma.user.update({
       where: { id },
       data: { role: 'USER', customRoleId: null },
+    });
+  }
+
+  // ─── TEAM INVITATIONS (TWO-WAY ONBOARDING) ──────────────────────────────────
+
+  /**
+   * Superadmin: Invite an existing user to the Admin Team
+   */
+  async inviteExistingUser(
+    inviterId: string,
+    data: { email: string; customRoleId?: string },
+  ) {
+    const email = data.email.toLowerCase().trim();
+    const user = await this.prisma.user.findUnique({ where: { email } });
+
+    if (!user) {
+      throw new NotFoundException(
+        `No registered user found with email "${email}". To create a brand new account, use "Direct Create Team Member".`,
+      );
+    }
+
+    if (user.role === 'SUPER_ADMIN') {
+      throw new BadRequestException('This user is already a Superadmin.');
+    }
+
+    if (user.role === 'ADMIN' && user.customRoleId === data.customRoleId) {
+      throw new BadRequestException('This user is already an Admin team member with this role.');
+    }
+
+    let customRole: any = null;
+    if (data.customRoleId) {
+      customRole = await this.prisma.customRole.findUnique({
+        where: { id: data.customRoleId },
+      });
+      if (!customRole) throw new NotFoundException('Selected custom role not found.');
+    }
+
+    // Invalidate any existing PENDING invitation for this email
+    await this.prisma.teamInvitation.updateMany({
+      where: { email, status: 'PENDING' },
+      data: { status: 'REVOKED' },
+    });
+
+    const token = randomUUID();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+    const invitation = await this.prisma.teamInvitation.create({
+      data: {
+        email,
+        userId: user.id,
+        customRoleId: data.customRoleId || null,
+        invitedById: inviterId,
+        token,
+        status: 'PENDING',
+        expiresAt,
+      },
+      include: {
+        customRole: true,
+        user: true,
+      },
+    });
+
+    const inviter = await this.prisma.user.findUnique({ where: { id: inviterId } });
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
+    const inviteUrl = `${frontendUrl}/accept-invitation?token=${token}`;
+
+    const roleName = customRole ? customRole.name : 'Administrator';
+    const inviterName = inviter?.name || 'Superadmin';
+
+    await this.mailService.sendTeamInvitationEmail(
+      email,
+      inviteUrl,
+      roleName,
+      inviterName,
+    );
+
+    return {
+      invitation,
+      message: `Team invitation dispatched successfully to ${email}.`,
+    };
+  }
+
+  /**
+   * Superadmin: Direct create new team member - dispatches invitation for member to set password and accept appointment
+   */
+  async directCreateTeamMember(
+    inviterId: string,
+    data: {
+      name: string;
+      email: string;
+      customRoleId?: string;
+    },
+  ) {
+    const email = data.email.toLowerCase().trim();
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+
+    if (existing) {
+      throw new ConflictException(
+        `An account with email "${email}" already exists. Please use "Invite Existing User" instead.`,
+      );
+    }
+
+    let customRole: any = null;
+    if (data.customRoleId) {
+      customRole = await this.prisma.customRole.findUnique({
+        where: { id: data.customRoleId },
+      });
+      if (!customRole) throw new NotFoundException('Selected custom role not found.');
+    }
+
+    // Invalidate any existing PENDING invitation for this email
+    await this.prisma.teamInvitation.updateMany({
+      where: { email, status: 'PENDING' },
+      data: { status: 'REVOKED' },
+    });
+
+    // Create user with unguessable random password hash until they set their password
+    const temporaryRandomHash = await bcrypt.hash(randomUUID(), 12);
+    const user = await this.prisma.user.create({
+      data: {
+        name: data.name.trim(),
+        email,
+        passwordHash: temporaryRandomHash,
+        role: 'USER', // Starts as reader, upgraded to ADMIN when they accept appointment
+        customRoleId: null,
+        isActive: true,
+        onboardingDone: true,
+        profile: { create: {} },
+        preferences: { create: {} },
+      },
+    });
+
+    const token = randomUUID();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+    const invitation = await this.prisma.teamInvitation.create({
+      data: {
+        email,
+        userId: user.id,
+        customRoleId: data.customRoleId || null,
+        invitedById: inviterId,
+        token,
+        status: 'PENDING',
+        needsPasswordSetup: true,
+        expiresAt,
+      },
+      include: {
+        customRole: true,
+        user: true,
+      },
+    });
+
+    const inviter = await this.prisma.user.findUnique({ where: { id: inviterId } });
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
+    const inviteUrl = `${frontendUrl}/accept-invitation?token=${token}`;
+
+    const roleName = customRole ? customRole.name : 'Administrator';
+    const inviterName = inviter?.name || 'Superadmin';
+
+    await this.mailService.sendTeamInvitationEmail(
+      email,
+      inviteUrl,
+      roleName,
+      inviterName,
+    );
+
+    return {
+      invitation,
+      message: `Account created for ${user.name}. An onboarding invitation has been dispatched to ${email} to set their password.`,
+    };
+  }
+
+  /**
+   * Superadmin: List all team invitations
+   */
+  async getAllInvitations() {
+    return this.prisma.teamInvitation.findMany({
+      include: {
+        customRole: true,
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            profile: { select: { avatarUrl: true, profession: true } },
+          },
+        },
+        invitedBy: {
+          select: { id: true, name: true, email: true },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
+   * Superadmin: Revoke / Cancel an invitation
+   */
+  async revokeInvitation(id: string) {
+    const inv = await this.prisma.teamInvitation.findUnique({ where: { id } });
+    if (!inv) throw new NotFoundException('Invitation not found.');
+
+    return this.prisma.teamInvitation.update({
+      where: { id },
+      data: { status: 'REVOKED' },
+    });
+  }
+
+  /**
+   * Superadmin: Resend an invitation email
+   */
+  async resendInvitation(id: string) {
+    const inv = await this.prisma.teamInvitation.findUnique({
+      where: { id },
+      include: { customRole: true, invitedBy: true },
+    });
+    if (!inv) throw new NotFoundException('Invitation not found.');
+
+    const token = randomUUID();
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    const updated = await this.prisma.teamInvitation.update({
+      where: { id },
+      data: { token, expiresAt, status: 'PENDING' },
+    });
+
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
+    const inviteUrl = `${frontendUrl}/accept-invitation?token=${token}`;
+    const roleName = inv.customRole?.name || 'Administrator';
+    const inviterName = inv.invitedBy?.name || 'Superadmin';
+
+    await this.mailService.sendTeamInvitationEmail(
+      inv.email,
+      inviteUrl,
+      roleName,
+      inviterName,
+    );
+
+    return { message: `Invitation resent to ${inv.email}.` };
+  }
+
+  /**
+   * User Profile: Get pending invitations for logged-in user
+   */
+  async getPendingInvitationsForUser(email: string, userId: string) {
+    return this.prisma.teamInvitation.findMany({
+      where: {
+        status: 'PENDING',
+        expiresAt: { gt: new Date() },
+        OR: [{ email: email.toLowerCase() }, { userId }],
+      },
+      include: {
+        customRole: true,
+        invitedBy: { select: { name: true, email: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /**
+   * User / Profile: Accept an invitation
+   */
+  async acceptInvitation(invitationId: string, userId: string) {
+    const inv = await this.prisma.teamInvitation.findUnique({
+      where: { id: invitationId },
+      include: { customRole: true },
+    });
+
+    if (!inv || inv.status !== 'PENDING') {
+      throw new BadRequestException('Invalid or expired invitation.');
+    }
+
+    if (new Date() > inv.expiresAt) {
+      await this.prisma.teamInvitation.update({
+        where: { id: invitationId },
+        data: { status: 'EXPIRED' },
+      });
+      throw new BadRequestException('This invitation has expired.');
+    }
+
+    // Verify user matches the invited email
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.email.toLowerCase() !== inv.email.toLowerCase()) {
+      throw new BadRequestException(
+        `Wrong user. This invitation was sent to ${inv.email}. Please sign in with the correct account.`,
+      );
+    }
+
+    // Upgrade user to ADMIN with custom role
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        role: 'ADMIN',
+        customRoleId: inv.customRoleId,
+      },
+    });
+
+    await this.prisma.teamInvitation.update({
+      where: { id: invitationId },
+      data: { status: 'ACCEPTED', userId },
+    });
+
+    return {
+      message: `Congratulations! You have joined the Bangladesh Radar Admin Team as ${inv.customRole?.name || 'Administrator'}.`,
+    };
+  }
+
+  /**
+   * User / Profile: Decline an invitation
+   */
+  async declineInvitation(invitationId: string, userId: string) {
+    const inv = await this.prisma.teamInvitation.findUnique({
+      where: { id: invitationId },
+    });
+
+    if (!inv || inv.status !== 'PENDING') {
+      throw new BadRequestException('Invalid invitation.');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || user.email.toLowerCase() !== inv.email.toLowerCase()) {
+      throw new BadRequestException(
+        `Wrong user. This invitation was sent to ${inv.email}.`,
+      );
+    }
+
+    await this.prisma.teamInvitation.update({
+      where: { id: invitationId },
+      data: { status: 'DECLINED', userId },
+    });
+
+    return { message: 'Invitation declined.' };
+  }
+
+  /**
+   * Public: Inspect invitation by token
+   */
+  async getInvitationByToken(token: string) {
+    const inv = await this.prisma.teamInvitation.findUnique({
+      where: { token },
+      include: {
+        customRole: true,
+        invitedBy: { select: { name: true, email: true } },
+        user: { select: { id: true, name: true, email: true } },
+      },
+    });
+
+    if (!inv) throw new NotFoundException('Invitation not found.');
+
+    const isExpired = new Date() > inv.expiresAt || inv.status !== 'PENDING';
+
+    return {
+      id: inv.id,
+      email: inv.email,
+      name: inv.user?.name || null,
+      roleName: inv.customRole?.name || 'Administrator',
+      roleDescription: inv.customRole?.description,
+      permissions: inv.customRole?.permissions || [],
+      inviterName: inv.invitedBy?.name || 'Superadmin',
+      status: inv.status,
+      isExpired,
+      expiresAt: inv.expiresAt,
+      needsPasswordSetup: inv.needsPasswordSetup,
+    };
+  }
+
+  /**
+   * Public: Set initial password for direct team onboarding
+   */
+  async setPasswordForInvitation(token: string, password: string) {
+    const inv = await this.prisma.teamInvitation.findUnique({
+      where: { token },
+      include: { user: true, customRole: true },
+    });
+
+    if (!inv || inv.status !== 'PENDING') {
+      throw new BadRequestException('Invalid or expired invitation.');
+    }
+
+    if (new Date() > inv.expiresAt) {
+      throw new BadRequestException('This invitation has expired.');
+    }
+
+    if (!password || password.trim().length < 6) {
+      throw new BadRequestException('Password must be at least 6 characters long.');
+    }
+
+    if (!inv.user) {
+      throw new BadRequestException('Invited user account not found.');
+    }
+
+    const passwordHash = await bcrypt.hash(password.trim(), 12);
+
+    const updatedUser = await this.prisma.user.update({
+      where: { id: inv.user.id },
+      data: { passwordHash },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        customRoleId: true,
+        onboardingDone: true,
+      },
+    });
+
+    await this.prisma.teamInvitation.update({
+      where: { id: inv.id },
+      data: { needsPasswordSetup: false },
+    });
+
+    const jwtToken = await this.jwtService.signAsync({
+      sub: updatedUser.id,
+      email: updatedUser.email,
+      role: updatedUser.role,
+    });
+
+    return {
+      token: jwtToken,
+      user: updatedUser,
+      message: 'Password set successfully. You can now accept or decline your team appointment.',
+    };
+  }
+
+  /**
+   * Superadmin: Dedicated API search for registered users by email or name for team invitation
+   */
+  async searchUsersForInvite(search: string) {
+    const term = (search || '').trim();
+    if (!term) {
+      return [];
+    }
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        OR: [
+          { email: { contains: term, mode: 'insensitive' } },
+          { name: { contains: term, mode: 'insensitive' } },
+        ],
+      },
+      take: 10,
+      orderBy: { createdAt: 'desc' },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        customRoleId: true,
+        profile: {
+          select: {
+            avatarUrl: true,
+          },
+        },
+        customRole: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+
+    if (users.length === 0) {
+      return [];
+    }
+
+    // Check pending invitations for these emails
+    const emails = users.map((u) => u.email);
+    const pendingInvs = await this.prisma.teamInvitation.findMany({
+      where: {
+        email: { in: emails },
+        status: 'PENDING',
+      },
+      select: {
+        email: true,
+      },
+    });
+    const pendingEmails = new Set(pendingInvs.map((i) => i.email.toLowerCase()));
+
+    return users.map((u) => {
+      const isTeamMember =
+        u.role === 'SUPER_ADMIN' ||
+        u.role === 'ADMIN' ||
+        Boolean(u.customRoleId);
+      const hasPendingInvite = pendingEmails.has(u.email.toLowerCase());
+
+      return {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        avatarUrl: u.profile?.avatarUrl || null,
+        customRoleName: u.customRole?.name || null,
+        isTeamMember,
+        hasPendingInvite,
+      };
     });
   }
 }

@@ -5,6 +5,8 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
     return c > 3 && r && Object.defineProperty(target, key, r), r;
 };
 import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { PermissionsService } from './permissions.service.js';
 import { PermissionsController } from './permissions.controller.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
@@ -12,7 +14,19 @@ let PermissionsModule = class PermissionsModule {
 };
 PermissionsModule = __decorate([
     Module({
-        imports: [PrismaModule],
+        imports: [
+            PrismaModule,
+            JwtModule.registerAsync({
+                imports: [ConfigModule],
+                inject: [ConfigService],
+                useFactory: (configService) => ({
+                    secret: configService.get('JWT_SECRET') || 'dev-secret-change-in-production-32chars-min',
+                    signOptions: {
+                        expiresIn: (configService.get('JWT_EXPIRES_IN') || '7d'),
+                    },
+                }),
+            }),
+        ],
         controllers: [PermissionsController],
         providers: [PermissionsService],
         exports: [PermissionsService],

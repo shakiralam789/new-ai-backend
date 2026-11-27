@@ -137,6 +137,14 @@ export declare class UsersService {
         offset?: number;
     }): Promise<{
         users: {
+            avatarUrl: string | null;
+            pendingInvitation: {
+                customRole: {
+                    name: string;
+                    id: string;
+                } | null;
+                id: string;
+            };
             interestCategories: {
                 id: string;
                 slug: string;
@@ -144,10 +152,16 @@ export declare class UsersService {
                 nameBn: string;
                 icon: string | null;
             }[];
+            customRole: {
+                name: string;
+                id: string;
+                slug: string;
+            } | null;
             name: string | null;
             email: string;
             id: string;
             role: import("@prisma/client").$Enums.UserRole;
+            customRoleId: string | null;
             isActive: boolean;
             onboardingDone: boolean;
             createdAt: Date;
@@ -177,12 +191,26 @@ export declare class UsersService {
                 userId: string;
                 categoryId: string;
             })[];
+            teamInvitationsReceived: {
+                customRole: {
+                    name: string;
+                    id: string;
+                } | null;
+                id: string;
+            }[];
             _count: {
                 interests: number;
                 savedArticles: number;
                 readingEvents: number;
             };
         }[];
+        stats: {
+            total: number;
+            superAdminCount: number;
+            adminTeamCount: number;
+            readerCount: number;
+            editorCount: number;
+        };
         total: number;
         limit: number;
         offset: number;

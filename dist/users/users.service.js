@@ -169,7 +169,22 @@ let UsersService = class UsersService {
         const offset = Number(query.offset) || 0;
         const where = {};
         if (query.role && query.role !== 'ALL') {
-            where.role = query.role;
+            if (query.role === 'SUPER_ADMIN') {
+                where.role = 'SUPER_ADMIN';
+            }
+            else if (query.role === 'ADMIN') {
+                where.OR = [
+                    { role: 'ADMIN' },
+                    { customRoleId: { not: null } },
+                ];
+            }
+            else if (query.role === 'USER') {
+                where.role = 'USER';
+                where.customRoleId = null;
+            }
+            else if (query.role === 'EDITOR') {
+                where.role = 'EDITOR';
+            }
         }
         if (query.search && query.search.trim()) {
             const term = query.search.trim();
@@ -180,7 +195,7 @@ let UsersService = class UsersService {
                 { profile: { company: { contains: term, mode: 'insensitive' } } },
             ];
         }
-        const [users, total] = await Promise.all([
+        const [users, total, superAdminCount, adminTeamCount, readerCount, editorCount] = await Promise.all([
             this.prisma.user.findMany({
                 where,
                 take: limit,
@@ -191,6 +206,26 @@ let UsersService = class UsersService {
                     email: true,
                     name: true,
                     role: true,
+                    customRoleId: true,
+                    customRole: {
+                        select: {
+                            id: true,
+                            name: true,
+                            slug: true,
+                        },
+                    },
+                    teamInvitationsReceived: {
+                        where: { status: 'PENDING' },
+                        select: {
+                            id: true,
+                            customRole: {
+                                select: {
+                                    id: true,
+                                    name: true,
+                                },
+                            },
+                        },
+                    },
                     isActive: true,
                     onboardingDone: true,
                     createdAt: true,
@@ -220,12 +255,37 @@ let UsersService = class UsersService {
                 },
             }),
             this.prisma.user.count({ where }),
+            this.prisma.user.count({ where: { role: 'SUPER_ADMIN' } }),
+            this.prisma.user.count({
+                where: {
+                    OR: [
+                        { role: 'ADMIN' },
+                        { customRoleId: { not: null } },
+                    ],
+                },
+            }),
+            this.prisma.user.count({
+                where: {
+                    role: 'USER',
+                    customRoleId: null,
+                },
+            }),
+            this.prisma.user.count({ where: { role: 'EDITOR' } }),
         ]);
         return {
             users: users.map((u) => ({
                 ...u,
+                avatarUrl: u.profile?.avatarUrl || null,
+                pendingInvitation: u.teamInvitationsReceived?.[0] || null,
                 interestCategories: u.interests.map((ui) => ui.category),
             })),
+            stats: {
+                total: await this.prisma.user.count(),
+                superAdminCount,
+                adminTeamCount,
+                readerCount,
+                editorCount,
+            },
             total,
             limit,
             offset,

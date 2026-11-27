@@ -6,9 +6,11 @@ import {
   Body,
   Param,
   Query,
+  BadRequestException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
+import { PermissionsService } from '../permissions/permissions.service.js';
 import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 import { UserRole } from '@prisma/client';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
@@ -17,7 +19,10 @@ import { ChangePasswordDto } from './dto/change-password.dto.js';
 @ApiBearerAuth()
 @Controller('api/v1')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly permissionsService: PermissionsService,
+  ) {}
 
   // ─── Current User Endpoints ───────────────────────────────────────────────
 
@@ -66,6 +71,35 @@ export class UsersController {
     @Body() body: ChangePasswordDto,
   ) {
     return this.usersService.changePassword(userId, body.currentPassword, body.newPassword);
+  }
+
+  // ─── Team Invitations for Current User ────────────────────────────────────
+
+  @Get('users/me/team-invitations')
+  @ApiOperation({ summary: 'Get pending team invitations for current user' })
+  async getMyInvitations(
+    @CurrentUser('id') userId: string,
+    @CurrentUser('email') email: string,
+  ) {
+    return this.permissionsService.getPendingInvitationsForUser(email, userId);
+  }
+
+  @Post('users/me/team-invitations/:id/accept')
+  @ApiOperation({ summary: 'Accept a pending team invitation' })
+  async acceptMyInvitation(
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+  ) {
+    return this.permissionsService.acceptInvitation(id, userId);
+  }
+
+  @Post('users/me/team-invitations/:id/decline')
+  @ApiOperation({ summary: 'Decline a pending team invitation' })
+  async declineMyInvitation(
+    @CurrentUser('id') userId: string,
+    @Param('id') id: string,
+  ) {
+    return this.permissionsService.declineInvitation(id, userId);
   }
 
   @Get('users/me/preferences')
@@ -118,12 +152,14 @@ export class UsersController {
   @Patch('admin/users/:id/role')
   @Roles('ADMIN')
   @RequirePermissions('manage_users')
-  @ApiOperation({ summary: 'Superadmin: Update user role (USER, EDITOR, ADMIN)' })
+  @ApiOperation({ summary: 'Role assignment is exclusively managed in /admin/team' })
   async updateRole(
     @Param('id') id: string,
     @Body('role') role: UserRole,
   ) {
-    return this.usersService.updateUserRole(id, role);
+    throw new BadRequestException(
+      'Direct role assignment on general readers is disabled. Administrative roles must be assigned via Team Invitations or Direct Create in /admin/team.',
+    );
   }
 
   @Patch('admin/users/:id/status')

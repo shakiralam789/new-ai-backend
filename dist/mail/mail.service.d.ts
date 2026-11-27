@@ -5,4 +5,5 @@ export declare class MailService {
     private transporter;
     constructor(configService: ConfigService);
     sendOtpEmail(email: string, otp: string, type: 'SIGNUP' | 'FORGOT_PASSWORD'): Promise<boolean>;
+    sendTeamInvitationEmail(email: string, inviteUrl: string, roleName: string, inviterName: string): Promise<boolean>;
 }

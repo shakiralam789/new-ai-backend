@@ -1,9 +1,11 @@
 import { UsersService } from './users.service.js';
+import { PermissionsService } from '../permissions/permissions.service.js';
 import { UserRole } from '@prisma/client';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 export declare class UsersController {
     private readonly usersService;
-    constructor(usersService: UsersService);
+    private readonly permissionsService;
+    constructor(usersService: UsersService, permissionsService: PermissionsService);
     getMyProfile(userId: string): Promise<{
         interestCategories: {
             id: string;
@@ -93,6 +95,40 @@ export declare class UsersController {
     changePassword(userId: string, body: ChangePasswordDto): Promise<{
         message: string;
     }>;
+    getMyInvitations(userId: string, email: string): Promise<({
+        customRole: {
+            name: string;
+            id: string;
+            createdAt: Date;
+            updatedAt: Date;
+            slug: string;
+            description: string | null;
+            permissions: string[];
+            isSystem: boolean;
+        } | null;
+        invitedBy: {
+            name: string | null;
+            email: string;
+        };
+    } & {
+        email: string;
+        id: string;
+        customRoleId: string | null;
+        createdAt: Date;
+        updatedAt: Date;
+        expiresAt: Date;
+        userId: string | null;
+        status: import("@prisma/client").$Enums.InvitationStatus;
+        invitedById: string;
+        token: string;
+        needsPasswordSetup: boolean;
+    })[]>;
+    acceptMyInvitation(userId: string, id: string): Promise<{
+        message: string;
+    }>;
+    declineMyInvitation(userId: string, id: string): Promise<{
+        message: string;
+    }>;
     getPreferences(userId: string): Promise<{
         id: string;
         preferredLanguage: import("@prisma/client").$Enums.PreferredLanguage;
@@ -175,6 +211,14 @@ export declare class UsersController {
     }>;
     getAdminUsers(search?: string, role?: string, limit?: number, offset?: number): Promise<{
         users: {
+            avatarUrl: string | null;
+            pendingInvitation: {
+                customRole: {
+                    name: string;
+                    id: string;
+                } | null;
+                id: string;
+            };
             interestCategories: {
                 id: string;
                 slug: string;
@@ -182,10 +226,16 @@ export declare class UsersController {
                 nameBn: string;
                 icon: string | null;
             }[];
+            customRole: {
+                name: string;
+                id: string;
+                slug: string;
+            } | null;
             name: string | null;
             email: string;
             id: string;
             role: import("@prisma/client").$Enums.UserRole;
+            customRoleId: string | null;
             isActive: boolean;
             onboardingDone: boolean;
             createdAt: Date;
@@ -215,12 +265,26 @@ export declare class UsersController {
                 userId: string;
                 categoryId: string;
             })[];
+            teamInvitationsReceived: {
+                customRole: {
+                    name: string;
+                    id: string;
+                } | null;
+                id: string;
+            }[];
             _count: {
                 interests: number;
                 savedArticles: number;
                 readingEvents: number;
             };
         }[];
+        stats: {
+            total: number;
+            superAdminCount: number;
+            adminTeamCount: number;
+            readerCount: number;
+            editorCount: number;
+        };
         total: number;
         limit: number;
         offset: number;
@@ -283,13 +347,7 @@ export declare class UsersController {
             readingEvents: number;
         };
     }>;
-    updateRole(id: string, role: UserRole): Promise<{
-        name: string | null;
-        email: string;
-        id: string;
-        role: import("@prisma/client").$Enums.UserRole;
-        isActive: boolean;
-    }>;
+    updateRole(id: string, role: UserRole): Promise<void>;
     updateStatus(id: string, isActive: boolean): Promise<{
         name: string | null;
         email: string;

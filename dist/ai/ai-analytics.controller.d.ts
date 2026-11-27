@@ -46,11 +46,11 @@ export declare class AiAnalyticsController {
             createdAt: Date;
             metadata: import("@prisma/client/runtime/client").JsonValue | null;
             userId: string | null;
+            status: import("@prisma/client").$Enums.AiRequestStatus;
             model: string;
             provider: string;
             operation: string;
             callingModule: string;
-            status: import("@prisma/client").$Enums.AiRequestStatus;
             inputTokens: number;
             outputTokens: number;
             totalTokens: number;
