@@ -7,20 +7,57 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+var InterestsService_1;
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-let InterestsService = class InterestsService {
+import { DEFAULT_INTEREST_CATEGORIES } from './default-interests.js';
+let InterestsService = InterestsService_1 = class InterestsService {
     prisma;
+    logger = new Logger(InterestsService_1.name);
+    seedingPromise = null;
     constructor(prisma) {
         this.prisma = prisma;
     }
+    async onModuleInit() {
+        await this.seedInitialIfNeeded();
+    }
+    async seedInitialIfNeeded() {
+        if (this.seedingPromise) {
+            return this.seedingPromise;
+        }
+        this.seedingPromise = (async () => {
+            try {
+                const count = await this.prisma.interestCategory.count();
+                if (count > 0)
+                    return;
+                this.logger.log('Seeding default interest sectors...');
+                for (const cat of DEFAULT_INTEREST_CATEGORIES) {
+                    await this.prisma.interestCategory.upsert({
+                        where: { slug: cat.slug },
+                        create: cat,
+                        update: {},
+                    });
+                }
+                this.logger.log(`Seeded ${DEFAULT_INTEREST_CATEGORIES.length} default interest sectors.`);
+            }
+            catch (err) {
+                this.logger.warn(`Failed to auto-seed interest sectors: ${err.message}`);
+            }
+            finally {
+                this.seedingPromise = null;
+            }
+        })();
+        return this.seedingPromise;
+    }
     async getAllCategories() {
+        await this.seedInitialIfNeeded();
         return this.prisma.interestCategory.findMany({
             where: { isActive: true },
             orderBy: { sortOrder: 'asc' },
         });
     }
     async getAllAdminCategories() {
+        await this.seedInitialIfNeeded();
         const categories = await this.prisma.interestCategory.findMany({
             orderBy: { sortOrder: 'asc' },
             include: {
@@ -171,7 +208,7 @@ let InterestsService = class InterestsService {
         }
     }
 };
-InterestsService = __decorate([
+InterestsService = InterestsService_1 = __decorate([
     Injectable(),
     __metadata("design:paramtypes", [PrismaService])
 ], InterestsService);

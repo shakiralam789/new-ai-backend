@@ -1,7 +1,12 @@
+import { OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-export declare class SourcesService {
+export declare class SourcesService implements OnModuleInit {
     private readonly prisma;
+    private readonly logger;
+    private seedingPromise;
     constructor(prisma: PrismaService);
+    onModuleInit(): Promise<void>;
+    seedInitialIfNeeded(): Promise<void>;
     findAll(params?: {
         enabled?: boolean;
         category?: string;

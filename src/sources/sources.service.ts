@@ -1,11 +1,52 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DEFAULT_NEWS_SOURCES } from './default-sources.js';
 
 @Injectable()
-export class SourcesService {
+export class SourcesService implements OnModuleInit {
+  private readonly logger = new Logger(SourcesService.name);
+  private seedingPromise: Promise<void> | null = null;
+
   constructor(private readonly prisma: PrismaService) {}
 
+  async onModuleInit() {
+    await this.seedInitialIfNeeded();
+  }
+
+  /**
+   * Automatically seed default news sources if the table is empty
+   */
+  async seedInitialIfNeeded(): Promise<void> {
+    if (this.seedingPromise) {
+      return this.seedingPromise;
+    }
+
+    this.seedingPromise = (async () => {
+      try {
+        const count = await this.prisma.newsSource.count();
+        if (count > 0) return;
+
+        this.logger.log('Seeding default news sources...');
+        for (const source of DEFAULT_NEWS_SOURCES) {
+          await this.prisma.newsSource.upsert({
+            where: { domain: source.domain },
+            create: source as any,
+            update: {},
+          });
+        }
+        this.logger.log(`Seeded ${DEFAULT_NEWS_SOURCES.length} default news sources.`);
+      } catch (err: any) {
+        this.logger.warn(`Failed to auto-seed news sources: ${err.message}`);
+      } finally {
+        this.seedingPromise = null;
+      }
+    })();
+
+    return this.seedingPromise;
+  }
+
   async findAll(params?: { enabled?: boolean; category?: string }) {
+    await this.seedInitialIfNeeded();
     const where: Record<string, unknown> = {};
     if (params?.enabled !== undefined) where.isEnabled = params.enabled;
     if (params?.category) where.category = params.category;
