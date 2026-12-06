@@ -1,12 +1,18 @@
+import { OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { RegisterDto, LoginDto, RequestSignupOtpDto, VerifySignupOtpDto, RequestForgotPasswordOtpDto, ResetPasswordWithOtpDto } from './dto/index.js';
-export declare class AuthService {
+export declare class AuthService implements OnModuleInit {
     private readonly prisma;
     private readonly jwtService;
     private readonly mailService;
-    constructor(prisma: PrismaService, jwtService: JwtService, mailService: MailService);
+    private readonly configService;
+    private readonly logger;
+    constructor(prisma: PrismaService, jwtService: JwtService, mailService: MailService, configService: ConfigService);
+    onModuleInit(): Promise<void>;
+    ensureSuperadmin(): Promise<void>;
     register(dto: RegisterDto): Promise<{
         user: {
             name: string | null;

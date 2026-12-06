@@ -7,20 +7,75 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
-import { Injectable, ConflictException, UnauthorizedException, NotFoundException, BadRequestException, } from '@nestjs/common';
+var AuthService_1;
+import { Injectable, ConflictException, UnauthorizedException, NotFoundException, BadRequestException, Logger, } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MailService } from '../mail/mail.service.js';
 const SALT_ROUNDS = 12;
-let AuthService = class AuthService {
+let AuthService = AuthService_1 = class AuthService {
     prisma;
     jwtService;
     mailService;
-    constructor(prisma, jwtService, mailService) {
+    configService;
+    logger = new Logger(AuthService_1.name);
+    constructor(prisma, jwtService, mailService, configService) {
         this.prisma = prisma;
         this.jwtService = jwtService;
         this.mailService = mailService;
+        this.configService = configService;
+    }
+    async onModuleInit() {
+        await this.ensureSuperadmin();
+    }
+    async ensureSuperadmin() {
+        const adminEmail = (this.configService.get('SUPERADMIN_EMAIL') ||
+            process.env.SUPERADMIN_EMAIL ||
+            'admin@bir.local').toLowerCase().trim();
+        const adminPassword = this.configService.get('SUPERADMIN_PASSWORD') ||
+            process.env.SUPERADMIN_PASSWORD ||
+            'admin123456';
+        const adminName = this.configService.get('SUPERADMIN_NAME') ||
+            process.env.SUPERADMIN_NAME ||
+            'Super Admin';
+        try {
+            const existingUser = await this.prisma.user.findUnique({
+                where: { email: adminEmail },
+            });
+            const passwordHash = await bcrypt.hash(adminPassword, SALT_ROUNDS);
+            if (!existingUser) {
+                await this.prisma.user.create({
+                    data: {
+                        email: adminEmail,
+                        passwordHash,
+                        name: adminName,
+                        role: 'SUPER_ADMIN',
+                        isActive: true,
+                        onboardingDone: true,
+                        profile: { create: {} },
+                        preferences: { create: {} },
+                    },
+                });
+                this.logger.log(`👑 [Superadmin Bootstrap] Created initial Superadmin account: ${adminEmail}`);
+            }
+            else {
+                await this.prisma.user.update({
+                    where: { email: adminEmail },
+                    data: {
+                        name: existingUser.name || adminName,
+                        role: 'SUPER_ADMIN',
+                        passwordHash,
+                        isActive: true,
+                    },
+                });
+                this.logger.log(`👑 [Superadmin Bootstrap] Synchronized Superadmin account from env: ${adminEmail}`);
+            }
+        }
+        catch (err) {
+            this.logger.warn(`Failed to bootstrap superadmin from env: ${err.message}`);
+        }
     }
     async register(dto) {
         const existing = await this.prisma.user.findUnique({
@@ -283,11 +338,12 @@ let AuthService = class AuthService {
         return this.jwtService.signAsync(payload);
     }
 };
-AuthService = __decorate([
+AuthService = AuthService_1 = __decorate([
     Injectable(),
     __metadata("design:paramtypes", [PrismaService,
         JwtService,
-        MailService])
+        MailService,
+        ConfigService])
 ], AuthService);
 export { AuthService };
 //# sourceMappingURL=auth.service.js.map

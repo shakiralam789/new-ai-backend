@@ -4,7 +4,10 @@ import {
   UnauthorizedException,
   NotFoundException,
   BadRequestException,
+  OnModuleInit,
+  Logger,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -21,12 +24,78 @@ import {
 const SALT_ROUNDS = 12;
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly mailService: MailService,
+    private readonly configService: ConfigService,
   ) {}
+
+  async onModuleInit() {
+    await this.ensureSuperadmin();
+  }
+
+  /**
+   * Bootstraps or updates the Superadmin user based on environment variables.
+   * If credentials in .env change, the superadmin record is synchronized automatically.
+   */
+  async ensureSuperadmin() {
+    const adminEmail = (
+      this.configService.get<string>('SUPERADMIN_EMAIL') ||
+      process.env.SUPERADMIN_EMAIL ||
+      'admin@bir.local'
+    ).toLowerCase().trim();
+
+    const adminPassword =
+      this.configService.get<string>('SUPERADMIN_PASSWORD') ||
+      process.env.SUPERADMIN_PASSWORD ||
+      'admin123456';
+
+    const adminName =
+      this.configService.get<string>('SUPERADMIN_NAME') ||
+      process.env.SUPERADMIN_NAME ||
+      'Super Admin';
+
+    try {
+      const existingUser = await this.prisma.user.findUnique({
+        where: { email: adminEmail },
+      });
+
+      const passwordHash = await bcrypt.hash(adminPassword, SALT_ROUNDS);
+
+      if (!existingUser) {
+        await this.prisma.user.create({
+          data: {
+            email: adminEmail,
+            passwordHash,
+            name: adminName,
+            role: 'SUPER_ADMIN',
+            isActive: true,
+            onboardingDone: true,
+            profile: { create: {} },
+            preferences: { create: {} },
+          },
+        });
+        this.logger.log(`👑 [Superadmin Bootstrap] Created initial Superadmin account: ${adminEmail}`);
+      } else {
+        await this.prisma.user.update({
+          where: { email: adminEmail },
+          data: {
+            name: existingUser.name || adminName,
+            role: 'SUPER_ADMIN',
+            passwordHash,
+            isActive: true,
+          },
+        });
+        this.logger.log(`👑 [Superadmin Bootstrap] Synchronized Superadmin account from env: ${adminEmail}`);
+      }
+    } catch (err: any) {
+      this.logger.warn(`Failed to bootstrap superadmin from env: ${err.message}`);
+    }
+  }
 
   async register(dto: RegisterDto) {
     const existing = await this.prisma.user.findUnique({

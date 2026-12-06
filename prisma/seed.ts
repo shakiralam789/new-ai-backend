@@ -336,13 +336,16 @@ async function seed() {
 
   // Create Superadmin user
   const bcrypt = await import('bcrypt');
-  const adminEmail = 'admin@bir.local';
-  console.log('  👑 Creating superadmin user...');
-  const passwordHash = await bcrypt.hash('admin123456', 12);
+  const adminEmail = (process.env.SUPERADMIN_EMAIL || 'admin@bir.local').toLowerCase().trim();
+  const adminPassword = process.env.SUPERADMIN_PASSWORD || 'admin123456';
+  const adminName = process.env.SUPERADMIN_NAME || 'Super Admin';
+  console.log(`  👑 Creating superadmin user (${adminEmail})...`);
+  const passwordHash = await bcrypt.hash(adminPassword, 12);
   await prisma.user.upsert({
     where: { email: adminEmail },
     update: {
       passwordHash,
+      name: adminName,
       role: 'SUPER_ADMIN',
       isActive: true,
       onboardingDone: true,
@@ -350,7 +353,7 @@ async function seed() {
     create: {
       email: adminEmail,
       passwordHash,
-      name: 'Super Admin',
+      name: adminName,
       role: 'SUPER_ADMIN',
       isActive: true,
       onboardingDone: true,
@@ -358,7 +361,7 @@ async function seed() {
       preferences: { create: {} },
     },
   });
-  console.log('  ✅ Superadmin created (admin@bir.local / admin123456)');
+  console.log(`  ✅ Superadmin created (${adminEmail} / ${adminPassword})`);
 
   // Seed economic indicators
   console.log('  📊 Seeding economic indicators & baseline observations...');
