@@ -10,7 +10,16 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { PermissionsService } from './permissions.service.js';
-import { Roles, Public, CurrentUser } from '../common/decorators/index.js';
+import { Roles, Public, CurrentUser, RateLimit } from '../common/decorators/index.js';
+import {
+  AddTeamMemberDto,
+  CreateCustomRoleDto,
+  DirectCreateTeamMemberDto,
+  InviteExistingUserDto,
+  SetInvitationPasswordDto,
+  UpdateCustomRoleDto,
+  UpdateTeamMemberDto,
+} from './dto/permissions.dto.js';
 
 @ApiTags('Permissions & Team')
 @ApiBearerAuth()
@@ -38,12 +47,7 @@ export class PermissionsController {
   @Roles('SUPER_ADMIN')
   @ApiOperation({ summary: 'Superadmin: Create a new custom role' })
   async createCustomRole(
-    @Body()
-    body: {
-      name: string;
-      description?: string;
-      permissions: string[];
-    },
+    @Body() body: CreateCustomRoleDto,
   ) {
     return this.permissionsService.createCustomRole(body);
   }
@@ -53,12 +57,7 @@ export class PermissionsController {
   @ApiOperation({ summary: 'Superadmin: Update a custom role name, description, or permissions' })
   async updateCustomRole(
     @Param('id') id: string,
-    @Body()
-    body: {
-      name?: string;
-      description?: string;
-      permissions?: string[];
-    },
+    @Body() body: UpdateCustomRoleDto,
   ) {
     return this.permissionsService.updateCustomRole(id, body);
   }
@@ -83,14 +82,7 @@ export class PermissionsController {
   @Roles('SUPER_ADMIN')
   @ApiOperation({ summary: 'Superadmin: Add/invite member and assign custom role' })
   async addTeamMember(
-    @Body()
-    body: {
-      name: string;
-      email: string;
-      password?: string;
-      customRoleId?: string;
-      isSuperAdmin?: boolean;
-    },
+    @Body() body: AddTeamMemberDto,
   ) {
     return this.permissionsService.addTeamMember(body);
   }
@@ -100,13 +92,7 @@ export class PermissionsController {
   @ApiOperation({ summary: 'Superadmin: Update team member custom role assignment or status' })
   async updateTeamMember(
     @Param('id') id: string,
-    @Body()
-    body: {
-      customRoleId?: string | null;
-      isSuperAdmin?: boolean;
-      isActive?: boolean;
-      name?: string;
-    },
+    @Body() body: UpdateTeamMemberDto,
   ) {
     return this.permissionsService.updateTeamMember(id, body);
   }
@@ -132,7 +118,7 @@ export class PermissionsController {
   @ApiOperation({ summary: 'Superadmin: Method 1 - Invite existing user to join Admin Team' })
   async inviteExistingUser(
     @CurrentUser('id') inviterId: string,
-    @Body() body: { email: string; customRoleId?: string },
+    @Body() body: InviteExistingUserDto,
   ) {
     return this.permissionsService.inviteExistingUser(inviterId, body);
   }
@@ -142,12 +128,7 @@ export class PermissionsController {
   @ApiOperation({ summary: 'Superadmin: Method 2 - Direct create brand new team member' })
   async directCreateTeamMember(
     @CurrentUser('id') inviterId: string,
-    @Body()
-    body: {
-      name: string;
-      email: string;
-      customRoleId?: string;
-    },
+    @Body() body: DirectCreateTeamMemberDto,
   ) {
     return this.permissionsService.directCreateTeamMember(inviterId, body);
   }
@@ -174,6 +155,7 @@ export class PermissionsController {
   }
 
   @Public()
+  @RateLimit(20)
   @Get('invitations/token/:token')
   @ApiOperation({ summary: 'Public: Inspect invitation details for email acceptance link' })
   async getInvitationByToken(@Param('token') token: string) {
@@ -181,11 +163,12 @@ export class PermissionsController {
   }
 
   @Public()
+  @RateLimit(5, 10)
   @Post('invitations/token/:token/set-password')
   @ApiOperation({ summary: 'Public: Set password for direct team onboarding' })
   async setPasswordForInvitation(
     @Param('token') token: string,
-    @Body() body: { password: string },
+    @Body() body: SetInvitationPasswordDto,
   ) {
     return this.permissionsService.setPasswordForInvitation(token, body.password);
   }

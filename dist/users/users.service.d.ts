@@ -1,10 +1,13 @@
 import { PrismaService } from '../prisma/prisma.service.js';
 import { UserRole } from '@prisma/client';
+import { JwtService } from '@nestjs/jwt';
 export declare class UsersService {
     private readonly prisma;
-    constructor(prisma: PrismaService);
+    private readonly jwtService;
+    constructor(prisma: PrismaService, jwtService: JwtService);
     changePassword(userId: string, currentPass: string, newPass: string): Promise<{
         message: string;
+        token: string;
     }>;
     getPreferences(userId: string): Promise<{
         id: string;
@@ -71,6 +74,27 @@ export declare class UsersService {
         success: boolean;
         url: string;
         type: "avatar" | "cover";
+    }>;
+    getPublicProfile(userId: string): Promise<{
+        id: string;
+        name: string | null;
+        createdAt: Date;
+        profile: {
+            profession: string | null;
+            industry: string | null;
+            company: string | null;
+            location: string | null;
+            bio: string | null;
+            avatarUrl: string | null;
+            coverUrl: string | null;
+        } | null;
+        interestCategories: {
+            id: string;
+            slug: string;
+            nameEn: string;
+            nameBn: string;
+            icon: string | null;
+        }[];
     }>;
     getUserProfile(userId: string): Promise<{
         interestCategories: {

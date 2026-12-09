@@ -1,5 +1,6 @@
 import { OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SourceCategory } from '@prisma/client';
 export declare class SourcesService implements OnModuleInit {
     private readonly prisma;
     private readonly logger;
@@ -82,7 +83,16 @@ export declare class SourcesService implements OnModuleInit {
         lastFetchError: string | null;
         accessNotes: string | null;
     }>;
-    update(id: string, data: Record<string, unknown>): Promise<{
+    update(id: string, data: {
+        name?: string;
+        domain?: string;
+        feedUrl?: string;
+        category?: SourceCategory;
+        language?: string;
+        reliabilityRating?: number;
+        fetchIntervalMins?: number;
+        isEnabled?: boolean;
+    }): Promise<{
         name: string;
         id: string;
         createdAt: Date;

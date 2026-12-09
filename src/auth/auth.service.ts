@@ -2,7 +2,6 @@ import {
   Injectable,
   ConflictException,
   UnauthorizedException,
-  NotFoundException,
   BadRequestException,
   OnModuleInit,
   Logger,
@@ -10,6 +9,9 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { randomInt, timingSafeEqual } from 'crypto';
+import { OtpType } from '@prisma/client';
+import { signUserToken } from './jwt-config.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MailService } from '../mail/mail.service.js';
 import {
@@ -22,6 +24,19 @@ import {
 } from './dto/index.js';
 
 const SALT_ROUNDS = 12;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+
+/** Cryptographically random 6-digit code. */
+function generateOtp(): string {
+  return randomInt(100000, 1000000).toString();
+}
+
+function otpMatches(expected: string, given: string): boolean {
+  const a = Buffer.from(expected);
+  const b = Buffer.from(given);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 @Injectable()
 export class AuthService implements OnModuleInit {
@@ -39,38 +54,40 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
-   * Bootstraps or updates the Superadmin user based on environment variables.
-   * If credentials in .env change, the superadmin record is synchronized automatically.
+   * Creates the Superadmin account from SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD if it does
+   * not exist yet. An existing account keeps its password: it is only overwritten from
+   * the environment when SUPERADMIN_RESET_PASSWORD=true (use once to recover access,
+   * then unset). The account is always kept active with the SUPER_ADMIN role.
    */
   async ensureSuperadmin() {
-    const adminEmail = (
-      this.configService.get<string>('SUPERADMIN_EMAIL') ||
-      process.env.SUPERADMIN_EMAIL ||
-      'admin@bir.local'
-    ).toLowerCase().trim();
+    const adminEmail = this.configService.get<string>('SUPERADMIN_EMAIL')?.toLowerCase().trim();
+    const adminPassword = this.configService.get<string>('SUPERADMIN_PASSWORD');
+    const adminName = this.configService.get<string>('SUPERADMIN_NAME') || 'Super Admin';
+    const resetPassword = this.configService.get<string>('SUPERADMIN_RESET_PASSWORD') === 'true';
 
-    const adminPassword =
-      this.configService.get<string>('SUPERADMIN_PASSWORD') ||
-      process.env.SUPERADMIN_PASSWORD ||
-      'admin123456';
-
-    const adminName =
-      this.configService.get<string>('SUPERADMIN_NAME') ||
-      process.env.SUPERADMIN_NAME ||
-      'Super Admin';
+    if (!adminEmail) {
+      this.logger.warn('SUPERADMIN_EMAIL is not set; skipping Superadmin bootstrap.');
+      return;
+    }
 
     try {
       const existingUser = await this.prisma.user.findUnique({
         where: { email: adminEmail },
       });
 
-      const passwordHash = await bcrypt.hash(adminPassword, SALT_ROUNDS);
+      const needsPassword = !existingUser || resetPassword;
+      const passwordProblem = needsPassword ? this.superadminPasswordProblem(adminPassword) : null;
+      if (passwordProblem) {
+        this.logger.error(`[Superadmin Bootstrap] ${passwordProblem} Superadmin password was not set.`);
+        if (!existingUser) return;
+      }
+      const passwordOk = needsPassword && !passwordProblem;
 
       if (!existingUser) {
         await this.prisma.user.create({
           data: {
             email: adminEmail,
-            passwordHash,
+            passwordHash: await bcrypt.hash(adminPassword!, SALT_ROUNDS),
             name: adminName,
             role: 'SUPER_ADMIN',
             isActive: true,
@@ -80,21 +97,43 @@ export class AuthService implements OnModuleInit {
           },
         });
         this.logger.log(`👑 [Superadmin Bootstrap] Created initial Superadmin account: ${adminEmail}`);
-      } else {
-        await this.prisma.user.update({
-          where: { email: adminEmail },
-          data: {
-            name: existingUser.name || adminName,
-            role: 'SUPER_ADMIN',
-            passwordHash,
-            isActive: true,
-          },
-        });
-        this.logger.log(`👑 [Superadmin Bootstrap] Synchronized Superadmin account from env: ${adminEmail}`);
+        return;
+      }
+
+      await this.prisma.user.update({
+        where: { email: adminEmail },
+        data: {
+          name: existingUser.name || adminName,
+          role: 'SUPER_ADMIN',
+          isActive: true,
+          ...(resetPassword && passwordOk
+            ? {
+                passwordHash: await bcrypt.hash(adminPassword!, SALT_ROUNDS),
+                tokenVersion: { increment: 1 },
+              }
+            : {}),
+        },
+      });
+      if (resetPassword && passwordOk) {
+        this.logger.warn(
+          `👑 [Superadmin Bootstrap] Password for ${adminEmail} was reset from the environment. ` +
+            'Set SUPERADMIN_RESET_PASSWORD=false (or remove it) so it is not reset on every start.',
+        );
       }
     } catch (err: any) {
       this.logger.warn(`Failed to bootstrap superadmin from env: ${err.message}`);
     }
+  }
+
+  /** Returns why the configured Superadmin password is unacceptable, or null if it is fine. */
+  private superadminPasswordProblem(password: string | undefined): string | null {
+    if (!password) return 'SUPERADMIN_PASSWORD is not set.';
+    const isProd = this.configService.get<string>('NODE_ENV') === 'production';
+    const knownDefaults = ['admin123456', 'change-me-to-a-strong-password'];
+    if (isProd && (password.length < 12 || knownDefaults.includes(password))) {
+      return 'SUPERADMIN_PASSWORD must be at least 12 characters and not a default value in production.';
+    }
+    return null;
   }
 
   async register(dto: RegisterDto) {
@@ -130,7 +169,7 @@ export class AuthService implements OnModuleInit {
       },
     });
 
-    const token = await this.generateToken(user.id, user.email, user.role);
+    const token = await this.generateToken({ ...user, tokenVersion: 0 });
 
     return { user, token };
   }
@@ -149,7 +188,7 @@ export class AuthService implements OnModuleInit {
     }
 
     const passwordHash = await bcrypt.hash(dto.password, SALT_ROUNDS);
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = generateOtp();
 
     // Invalidate existing unused signup OTPs for this email
     await this.prisma.otpVerification.updateMany({
@@ -167,7 +206,7 @@ export class AuthService implements OnModuleInit {
           name: dto.name.trim(),
           passwordHash,
         },
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
+        expiresAt: new Date(Date.now() + OTP_TTL_MS),
       },
     });
 
@@ -184,19 +223,7 @@ export class AuthService implements OnModuleInit {
    */
   async verifySignupOtp(dto: VerifySignupOtpDto) {
     const email = dto.email.toLowerCase().trim();
-    const otpRecord = await this.prisma.otpVerification.findFirst({
-      where: {
-        email,
-        type: 'SIGNUP',
-        isUsed: false,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (!otpRecord || otpRecord.otp !== dto.otp.trim()) {
-      throw new BadRequestException('Invalid or expired verification code');
-    }
+    const otpRecord = await this.consumeOtp(email, 'SIGNUP', dto.otp, 'Invalid or expired verification code');
 
     const existingUser = await this.prisma.user.findUnique({
       where: { email },
@@ -235,13 +262,7 @@ export class AuthService implements OnModuleInit {
       },
     });
 
-    // Mark OTP as used
-    await this.prisma.otpVerification.update({
-      where: { id: otpRecord.id },
-      data: { isUsed: true },
-    });
-
-    const token = await this.generateToken(user.id, user.email, user.role);
+    const token = await this.generateToken({ ...user, tokenVersion: 0 });
 
     return {
       user,
@@ -255,19 +276,22 @@ export class AuthService implements OnModuleInit {
    */
   async requestForgotPasswordOtp(dto: RequestForgotPasswordOtpDto) {
     const email = dto.email.toLowerCase().trim();
+    // Same response whether or not the account exists, so this endpoint can't be
+    // used to discover which emails are registered.
+    const genericResponse = {
+      message: 'If an account exists for this email, a password reset code has been sent',
+      email,
+    };
+
     const user = await this.prisma.user.findUnique({
       where: { email },
     });
 
-    if (!user) {
-      throw new NotFoundException('No account found with this email address');
+    if (!user || !user.isActive) {
+      return genericResponse;
     }
 
-    if (!user.isActive) {
-      throw new BadRequestException('Account is suspended. Please contact support.');
-    }
-
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = generateOtp();
 
     // Invalidate existing unused forgot password OTPs
     await this.prisma.otpVerification.updateMany({
@@ -280,16 +304,13 @@ export class AuthService implements OnModuleInit {
         email,
         otp,
         type: 'FORGOT_PASSWORD',
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        expiresAt: new Date(Date.now() + OTP_TTL_MS),
       },
     });
 
     await this.mailService.sendOtpEmail(email, otp, 'FORGOT_PASSWORD');
 
-    return {
-      message: 'Password reset code sent to your email',
-      email,
-    };
+    return genericResponse;
   }
 
   /**
@@ -297,43 +318,64 @@ export class AuthService implements OnModuleInit {
    */
   async resetPasswordWithOtp(dto: ResetPasswordWithOtpDto) {
     const email = dto.email.toLowerCase().trim();
-    const otpRecord = await this.prisma.otpVerification.findFirst({
-      where: {
-        email,
-        type: 'FORGOT_PASSWORD',
-        isUsed: false,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (!otpRecord || otpRecord.otp !== dto.otp.trim()) {
-      throw new BadRequestException('Invalid or expired password reset code');
-    }
+    await this.consumeOtp(email, 'FORGOT_PASSWORD', dto.otp, 'Invalid or expired password reset code');
 
     const user = await this.prisma.user.findUnique({
       where: { email },
     });
 
-    if (!user) {
-      throw new NotFoundException('User account not found');
+    if (!user || !user.isActive) {
+      throw new BadRequestException('Invalid or expired password reset code');
     }
 
     const passwordHash = await bcrypt.hash(dto.newPassword, SALT_ROUNDS);
 
+    // Bumping tokenVersion signs out every existing session for this account.
     await this.prisma.user.update({
       where: { email },
-      data: { passwordHash },
-    });
-
-    await this.prisma.otpVerification.update({
-      where: { id: otpRecord.id },
-      data: { isUsed: true },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
     });
 
     return {
       message: 'Password has been reset successfully. You can now log in with your new password.',
     };
+  }
+
+  /**
+   * Checks a submitted OTP against the newest live code for this email and type.
+   * A wrong guess counts against the code, which is burned after MAX_OTP_ATTEMPTS.
+   * A correct guess marks the code used atomically, so it cannot be replayed.
+   */
+  private async consumeOtp(email: string, type: OtpType, submitted: string, errorMessage: string) {
+    const otpRecord = await this.prisma.otpVerification.findFirst({
+      where: { email, type, isUsed: false, expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!otpRecord || otpRecord.attempts >= MAX_OTP_ATTEMPTS) {
+      throw new BadRequestException(errorMessage);
+    }
+
+    if (!otpMatches(otpRecord.otp, submitted.trim())) {
+      const attempts = otpRecord.attempts + 1;
+      await this.prisma.otpVerification.update({
+        where: { id: otpRecord.id },
+        data: { attempts, isUsed: attempts >= MAX_OTP_ATTEMPTS },
+      });
+      throw new BadRequestException(
+        attempts >= MAX_OTP_ATTEMPTS ? 'Too many incorrect attempts. Please request a new code.' : errorMessage,
+      );
+    }
+
+    // Claim the code only if it is still unused; loses the race against a concurrent request.
+    const claimed = await this.prisma.otpVerification.updateMany({
+      where: { id: otpRecord.id, isUsed: false },
+      data: { isUsed: true },
+    });
+    if (claimed.count !== 1) {
+      throw new BadRequestException(errorMessage);
+    }
+    return otpRecord;
   }
 
   async login(dto: LoginDto) {
@@ -350,7 +392,7 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const token = await this.generateToken(user.id, user.email, user.role);
+    const token = await this.generateToken(user);
 
     return {
       user: {
@@ -392,7 +434,12 @@ export class AuthService implements OnModuleInit {
     };
   }
 
-  async validateUser(userId: string) {
+  /**
+   * Loads the user behind a JWT. Returns null (so the request is rejected) when the
+   * account is missing or suspended, or when the token was issued before the user's
+   * last password change.
+   */
+  async validateUser(userId: string, tokenVersion: number) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -400,6 +447,7 @@ export class AuthService implements OnModuleInit {
         email: true,
         role: true,
         isActive: true,
+        tokenVersion: true,
         customRoleId: true,
         customRole: {
           select: {
@@ -412,15 +460,15 @@ export class AuthService implements OnModuleInit {
       },
     });
 
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || user.tokenVersion !== tokenVersion) {
       return null;
     }
 
-    return user;
+    const { tokenVersion: _tokenVersion, ...requestUser } = user;
+    return requestUser;
   }
 
-  private async generateToken(userId: string, email: string, role: string) {
-    const payload = { sub: userId, email, role };
-    return this.jwtService.signAsync(payload);
+  generateToken(user: { id: string; email: string; role: string; tokenVersion: number }) {
+    return signUserToken(this.jwtService, user);
   }
 }

@@ -1,10 +1,22 @@
 import {
   Controller, Get, Post, Delete, Param, Query, Body,
-  HttpCode, HttpStatus,
+  HttpCode, HttpStatus, NotFoundException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ArticlesService } from './articles.service.js';
-import { CurrentUser, Public } from '../common/decorators/index.js';
+import { CurrentUser, Public, RateLimit } from '../common/decorators/index.js';
+import {
+  ArticleFeedbackDto,
+  ChatWithArticleDto,
+  RecordReadDto,
+  TranslateArticleDto,
+} from './dto/articles.dto.js';
+
+/** Parses a positive integer query param, clamped to [1, max]; falls back on junk input. */
+function toPositiveInt(value: string | undefined, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
+  const n = Number.parseInt(value ?? '', 10);
+  return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : fallback;
+}
 
 @ApiTags('Articles')
 @Controller('api/v1/articles')
@@ -17,7 +29,6 @@ export class ArticlesController {
   async findAll(
     @Query('page') page?: string,
     @Query('limit') limit?: string,
-    @Query('status') status?: string,
     @Query('topic') topic?: string,
     @Query('sourceId') sourceId?: string,
     @Query('search') search?: string,
@@ -25,9 +36,10 @@ export class ArticlesController {
     @Query('date') date?: string,
   ) {
     return this.articlesService.findAll({
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 20,
-      status: status || 'PUBLISHED',
+      page: toPositiveInt(page, 1),
+      limit: toPositiveInt(limit, 20, 100),
+      // Public listing only ever shows published articles.
+      status: 'PUBLISHED',
       topic,
       sourceId,
       search,
@@ -47,8 +59,8 @@ export class ArticlesController {
     @Query('date') date?: string,
   ) {
     return this.articlesService.getPersonalizedFeed(userId, {
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 30,
+      page: toPositiveInt(page, 1),
+      limit: toPositiveInt(limit, 30, 100),
       lang,
       date,
     });
@@ -65,28 +77,34 @@ export class ArticlesController {
   ) {
     return this.articlesService.getSavedArticles(
       userId,
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 50,
+      toPositiveInt(page, 1),
+      toPositiveInt(limit, 50, 100),
       lang,
     );
   }
 
   @Public()
+  @RateLimit(60)
   @Get(':id')
   @ApiOperation({ summary: 'Get article by ID with analysis' })
   async findOne(@Param('id') id: string) {
-    return this.articlesService.findById(id);
+    const article = await this.articlesService.findById(id);
+    if (article.status !== 'PUBLISHED') {
+      throw new NotFoundException('Article not found');
+    }
+    return article;
   }
 
   @Public()
+  @RateLimit(20)
   @Post(':id/translate')
   @ApiOperation({ summary: 'Translate article content and dossier to Bengali or target language' })
   async translateArticle(
     @Param('id') id: string,
-    @Body('targetLang') targetLang = 'bn',
+    @Body() body: TranslateArticleDto,
     @CurrentUser('id') userId?: string,
   ) {
-    return this.articlesService.translateArticle(id, targetLang, userId);
+    return this.articlesService.translateArticle(id, body.targetLang || 'bn', userId);
   }
 
   @Post(':id/save')
@@ -116,7 +134,7 @@ export class ArticlesController {
   async feedback(
     @CurrentUser('id') userId: string,
     @Param('id') articleId: string,
-    @Body() body: { type: string },
+    @Body() body: ArticleFeedbackDto,
   ) {
     return this.articlesService.addFeedback(userId, articleId, body.type);
   }
@@ -128,12 +146,13 @@ export class ArticlesController {
   async recordRead(
     @CurrentUser('id') userId: string,
     @Param('id') articleId: string,
-    @Body() body: { durationSecs?: number },
+    @Body() body: RecordReadDto,
   ) {
     return this.articlesService.recordReading(userId, articleId, body.durationSecs);
   }
 
   @Public()
+  @RateLimit(30)
   @Get(':id/strategic-questions')
   @ApiOperation({ summary: 'Get AI analyzed 2 news-specific questions and answers' })
   async getStrategicQuestions(
@@ -144,18 +163,18 @@ export class ArticlesController {
   }
 
   @Public()
+  @RateLimit(10)
   @Post(':id/chat')
   @ApiOperation({ summary: 'Chat with AI about the article' })
   async chatWithArticle(
     @Param('id') id: string,
-    @Body('message') message: string,
-    @Body('history') history: Array<{ role: 'user' | 'assistant'; content: string }> = [],
-    @Body('lang') lang = 'en',
+    @Body() body: ChatWithArticleDto,
     @CurrentUser('id') userId?: string,
   ) {
-    if (!message || !message.trim()) {
+    const message = body.message.trim();
+    if (!message) {
       return { reply: '' };
     }
-    return this.articlesService.chatWithArticle(id, message.trim(), history || [], lang, userId);
+    return this.articlesService.chatWithArticle(id, message, body.history || [], body.lang || 'en', userId);
   }
 }

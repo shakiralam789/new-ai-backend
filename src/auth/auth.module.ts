@@ -5,6 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { JwtStrategy } from './jwt.strategy.js';
+import { jwtModuleOptions } from './jwt-config.js';
 
 @Module({
   imports: [
@@ -12,16 +13,12 @@ import { JwtStrategy } from './jwt.strategy.js';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET') || 'dev-secret-change-in-production-32chars-min',
-        signOptions: {
-          expiresIn: (configService.get<string>('JWT_EXPIRES_IN') || '7d') as any,
-        },
-      }),
+      useFactory: (configService: ConfigService) => jwtModuleOptions(configService),
     }),
   ],
   providers: [AuthService, JwtStrategy],
   controllers: [AuthController],
-  exports: [AuthService],
+  // JwtModule is exported so the global JwtAuthGuard can verify tokens with the same settings.
+  exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

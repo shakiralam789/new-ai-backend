@@ -1,4 +1,5 @@
 import { PermissionsService } from './permissions.service.js';
+import { AddTeamMemberDto, CreateCustomRoleDto, DirectCreateTeamMemberDto, InviteExistingUserDto, SetInvitationPasswordDto, UpdateCustomRoleDto, UpdateTeamMemberDto } from './dto/permissions.dto.js';
 export declare class PermissionsController {
     private readonly permissionsService;
     constructor(permissionsService: PermissionsService);
@@ -17,11 +18,7 @@ export declare class PermissionsController {
         isSystem: boolean;
     })[]>;
     getAvailablePermissions(): Promise<import("./permissions.service.js").SystemPermissionDef[]>;
-    createCustomRole(body: {
-        name: string;
-        description?: string;
-        permissions: string[];
-    }): Promise<{
+    createCustomRole(body: CreateCustomRoleDto): Promise<{
         name: string;
         id: string;
         createdAt: Date;
@@ -31,11 +28,7 @@ export declare class PermissionsController {
         permissions: string[];
         isSystem: boolean;
     }>;
-    updateCustomRole(id: string, body: {
-        name?: string;
-        description?: string;
-        permissions?: string[];
-    }): Promise<{
+    updateCustomRole(id: string, body: UpdateCustomRoleDto): Promise<{
         name: string;
         id: string;
         createdAt: Date;
@@ -76,13 +69,7 @@ export declare class PermissionsController {
         profession: string | null | undefined;
         createdAt: Date;
     }[]>;
-    addTeamMember(body: {
-        name: string;
-        email: string;
-        password?: string;
-        customRoleId?: string;
-        isSuperAdmin?: boolean;
-    }): Promise<{
+    addTeamMember(body: AddTeamMemberDto): Promise<{
         customRole: {
             name: string;
             id: string;
@@ -102,15 +89,11 @@ export declare class PermissionsController {
         customRoleId: string | null;
         isActive: boolean;
         onboardingDone: boolean;
+        tokenVersion: number;
         createdAt: Date;
         updatedAt: Date;
     }>;
-    updateTeamMember(id: string, body: {
-        customRoleId?: string | null;
-        isSuperAdmin?: boolean;
-        isActive?: boolean;
-        name?: string;
-    }): Promise<{
+    updateTeamMember(id: string, body: UpdateTeamMemberDto): Promise<{
         customRole: {
             name: string;
             id: string;
@@ -130,6 +113,7 @@ export declare class PermissionsController {
         customRoleId: string | null;
         isActive: boolean;
         onboardingDone: boolean;
+        tokenVersion: number;
         createdAt: Date;
         updatedAt: Date;
     }>;
@@ -142,6 +126,7 @@ export declare class PermissionsController {
         customRoleId: string | null;
         isActive: boolean;
         onboardingDone: boolean;
+        tokenVersion: number;
         createdAt: Date;
         updatedAt: Date;
     }>;
@@ -155,10 +140,7 @@ export declare class PermissionsController {
         isTeamMember: boolean;
         hasPendingInvite: boolean;
     }[]>;
-    inviteExistingUser(inviterId: string, body: {
-        email: string;
-        customRoleId?: string;
-    }): Promise<{
+    inviteExistingUser(inviterId: string, body: InviteExistingUserDto): Promise<{
         invitation: {
             user: {
                 name: string | null;
@@ -169,6 +151,7 @@ export declare class PermissionsController {
                 customRoleId: string | null;
                 isActive: boolean;
                 onboardingDone: boolean;
+                tokenVersion: number;
                 createdAt: Date;
                 updatedAt: Date;
             } | null;
@@ -197,11 +180,7 @@ export declare class PermissionsController {
         };
         message: string;
     }>;
-    directCreateTeamMember(inviterId: string, body: {
-        name: string;
-        email: string;
-        customRoleId?: string;
-    }): Promise<{
+    directCreateTeamMember(inviterId: string, body: DirectCreateTeamMemberDto): Promise<{
         invitation: {
             user: {
                 name: string | null;
@@ -212,6 +191,7 @@ export declare class PermissionsController {
                 customRoleId: string | null;
                 isActive: boolean;
                 onboardingDone: boolean;
+                tokenVersion: number;
                 createdAt: Date;
                 updatedAt: Date;
             } | null;
@@ -307,9 +287,7 @@ export declare class PermissionsController {
         expiresAt: Date;
         needsPasswordSetup: boolean;
     }>;
-    setPasswordForInvitation(token: string, body: {
-        password: string;
-    }): Promise<{
+    setPasswordForInvitation(token: string, body: SetInvitationPasswordDto): Promise<{
         token: string;
         user: {
             name: string | null;

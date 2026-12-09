@@ -10,20 +10,25 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
-import { Controller, Get, Post, Delete, Param, Query, Body, HttpCode, HttpStatus, } from '@nestjs/common';
+import { Controller, Get, Post, Delete, Param, Query, Body, HttpCode, HttpStatus, NotFoundException, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ArticlesService } from './articles.service.js';
-import { CurrentUser, Public } from '../common/decorators/index.js';
+import { CurrentUser, Public, RateLimit } from '../common/decorators/index.js';
+import { ArticleFeedbackDto, ChatWithArticleDto, RecordReadDto, TranslateArticleDto, } from './dto/articles.dto.js';
+function toPositiveInt(value, fallback, max = Number.MAX_SAFE_INTEGER) {
+    const n = Number.parseInt(value ?? '', 10);
+    return Number.isFinite(n) && n >= 1 ? Math.min(n, max) : fallback;
+}
 let ArticlesController = class ArticlesController {
     articlesService;
     constructor(articlesService) {
         this.articlesService = articlesService;
     }
-    async findAll(page, limit, status, topic, sourceId, search, lang, date) {
+    async findAll(page, limit, topic, sourceId, search, lang, date) {
         return this.articlesService.findAll({
-            page: page ? parseInt(page, 10) : 1,
-            limit: limit ? parseInt(limit, 10) : 20,
-            status: status || 'PUBLISHED',
+            page: toPositiveInt(page, 1),
+            limit: toPositiveInt(limit, 20, 100),
+            status: 'PUBLISHED',
             topic,
             sourceId,
             search,
@@ -33,20 +38,24 @@ let ArticlesController = class ArticlesController {
     }
     async getFeed(userId, page, limit, lang, date) {
         return this.articlesService.getPersonalizedFeed(userId, {
-            page: page ? parseInt(page, 10) : 1,
-            limit: limit ? parseInt(limit, 10) : 30,
+            page: toPositiveInt(page, 1),
+            limit: toPositiveInt(limit, 30, 100),
             lang,
             date,
         });
     }
     async getSaved(userId, page, limit, lang) {
-        return this.articlesService.getSavedArticles(userId, page ? parseInt(page, 10) : 1, limit ? parseInt(limit, 10) : 50, lang);
+        return this.articlesService.getSavedArticles(userId, toPositiveInt(page, 1), toPositiveInt(limit, 50, 100), lang);
     }
     async findOne(id) {
-        return this.articlesService.findById(id);
+        const article = await this.articlesService.findById(id);
+        if (article.status !== 'PUBLISHED') {
+            throw new NotFoundException('Article not found');
+        }
+        return article;
     }
-    async translateArticle(id, targetLang = 'bn', userId) {
-        return this.articlesService.translateArticle(id, targetLang, userId);
+    async translateArticle(id, body, userId) {
+        return this.articlesService.translateArticle(id, body.targetLang || 'bn', userId);
     }
     async save(userId, articleId) {
         return this.articlesService.saveArticle(userId, articleId);
@@ -63,11 +72,12 @@ let ArticlesController = class ArticlesController {
     async getStrategicQuestions(id, lang = 'en') {
         return this.articlesService.getStrategicQuestions(id, lang);
     }
-    async chatWithArticle(id, message, history = [], lang = 'en', userId) {
-        if (!message || !message.trim()) {
+    async chatWithArticle(id, body, userId) {
+        const message = body.message.trim();
+        if (!message) {
             return { reply: '' };
         }
-        return this.articlesService.chatWithArticle(id, message.trim(), history || [], lang, userId);
+        return this.articlesService.chatWithArticle(id, message, body.history || [], body.lang || 'en', userId);
     }
 };
 __decorate([
@@ -76,14 +86,13 @@ __decorate([
     ApiOperation({ summary: 'List articles with pagination, filtering, and search' }),
     __param(0, Query('page')),
     __param(1, Query('limit')),
-    __param(2, Query('status')),
-    __param(3, Query('topic')),
-    __param(4, Query('sourceId')),
-    __param(5, Query('search')),
-    __param(6, Query('lang')),
-    __param(7, Query('date')),
+    __param(2, Query('topic')),
+    __param(3, Query('sourceId')),
+    __param(4, Query('search')),
+    __param(5, Query('lang')),
+    __param(6, Query('date')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String, String, String, String, String, String]),
+    __metadata("design:paramtypes", [String, String, String, String, String, String, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "findAll", null);
 __decorate([
@@ -113,6 +122,7 @@ __decorate([
 ], ArticlesController.prototype, "getSaved", null);
 __decorate([
     Public(),
+    RateLimit(60),
     Get(':id'),
     ApiOperation({ summary: 'Get article by ID with analysis' }),
     __param(0, Param('id')),
@@ -122,13 +132,14 @@ __decorate([
 ], ArticlesController.prototype, "findOne", null);
 __decorate([
     Public(),
+    RateLimit(20),
     Post(':id/translate'),
     ApiOperation({ summary: 'Translate article content and dossier to Bengali or target language' }),
     __param(0, Param('id')),
-    __param(1, Body('targetLang')),
+    __param(1, Body()),
     __param(2, CurrentUser('id')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object, String]),
+    __metadata("design:paramtypes", [String, TranslateArticleDto, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "translateArticle", null);
 __decorate([
@@ -160,7 +171,7 @@ __decorate([
     __param(1, Param('id')),
     __param(2, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, Object]),
+    __metadata("design:paramtypes", [String, String, ArticleFeedbackDto]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "feedback", null);
 __decorate([
@@ -172,11 +183,12 @@ __decorate([
     __param(1, Param('id')),
     __param(2, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, Object]),
+    __metadata("design:paramtypes", [String, String, RecordReadDto]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "recordRead", null);
 __decorate([
     Public(),
+    RateLimit(30),
     Get(':id/strategic-questions'),
     ApiOperation({ summary: 'Get AI analyzed 2 news-specific questions and answers' }),
     __param(0, Param('id')),
@@ -187,15 +199,14 @@ __decorate([
 ], ArticlesController.prototype, "getStrategicQuestions", null);
 __decorate([
     Public(),
+    RateLimit(10),
     Post(':id/chat'),
     ApiOperation({ summary: 'Chat with AI about the article' }),
     __param(0, Param('id')),
-    __param(1, Body('message')),
-    __param(2, Body('history')),
-    __param(3, Body('lang')),
-    __param(4, CurrentUser('id')),
+    __param(1, Body()),
+    __param(2, CurrentUser('id')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, Array, Object, String]),
+    __metadata("design:paramtypes", [String, ChatWithArticleDto, String]),
     __metadata("design:returntype", Promise)
 ], ArticlesController.prototype, "chatWithArticle", null);
 ArticlesController = __decorate([

@@ -1,4 +1,5 @@
 import { SourcesService } from './sources.service.js';
+import { CreateSourceDto, UpdateSourceDto } from './dto/sources.dto.js';
 export declare class SourcesController {
     private readonly sourcesService;
     constructor(sourcesService: SourcesService);
@@ -23,7 +24,7 @@ export declare class SourcesController {
         lastFetchError: string | null;
         accessNotes: string | null;
     }[]>;
-    create(body: any): Promise<{
+    create(body: CreateSourceDto): Promise<{
         name: string;
         id: string;
         createdAt: Date;
@@ -75,7 +76,7 @@ export declare class SourcesController {
         lastFetchError: string | null;
         accessNotes: string | null;
     }>;
-    update(id: string, body: Record<string, unknown>): Promise<{
+    update(id: string, body: UpdateSourceDto): Promise<{
         name: string;
         id: string;
         createdAt: Date;

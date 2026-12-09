@@ -14,6 +14,7 @@ import { Controller, Get, Post, Patch, Delete, Body, Param, Query, } from '@nest
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ProfessionsService } from './professions.service.js';
 import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
+import { ApproveProfessionDto, CreateProfessionDto, SubmitCustomProfessionDto, UpdateProfessionDto, } from './dto/professions.dto.js';
 let ProfessionsController = class ProfessionsController {
     professionsService;
     constructor(professionsService) {
@@ -59,7 +60,7 @@ __decorate([
     __param(0, Body()),
     __param(1, CurrentUser('id')),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, String]),
+    __metadata("design:paramtypes", [SubmitCustomProfessionDto, String]),
     __metadata("design:returntype", Promise)
 ], ProfessionsController.prototype, "submitCustomProfession", null);
 __decorate([
@@ -81,7 +82,7 @@ __decorate([
     ApiOperation({ summary: 'Admin: Create a new approved profession' }),
     __param(0, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [CreateProfessionDto]),
     __metadata("design:returntype", Promise)
 ], ProfessionsController.prototype, "createProfession", null);
 __decorate([
@@ -93,7 +94,7 @@ __decorate([
     __param(0, Param('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, ApproveProfessionDto]),
     __metadata("design:returntype", Promise)
 ], ProfessionsController.prototype, "approveProfession", null);
 __decorate([
@@ -116,7 +117,7 @@ __decorate([
     __param(0, Param('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdateProfessionDto]),
     __metadata("design:returntype", Promise)
 ], ProfessionsController.prototype, "updateProfession", null);
 __decorate([

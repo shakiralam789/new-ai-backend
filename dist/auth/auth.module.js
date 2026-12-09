@@ -11,6 +11,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { JwtStrategy } from './jwt.strategy.js';
+import { jwtModuleOptions } from './jwt-config.js';
 let AuthModule = class AuthModule {
 };
 AuthModule = __decorate([
@@ -20,17 +21,12 @@ AuthModule = __decorate([
             JwtModule.registerAsync({
                 imports: [ConfigModule],
                 inject: [ConfigService],
-                useFactory: (configService) => ({
-                    secret: configService.get('JWT_SECRET') || 'dev-secret-change-in-production-32chars-min',
-                    signOptions: {
-                        expiresIn: (configService.get('JWT_EXPIRES_IN') || '7d'),
-                    },
-                }),
+                useFactory: (configService) => jwtModuleOptions(configService),
             }),
         ],
         providers: [AuthService, JwtStrategy],
         controllers: [AuthController],
-        exports: [AuthService],
+        exports: [AuthService, JwtModule],
     })
 ], AuthModule);
 export { AuthModule };

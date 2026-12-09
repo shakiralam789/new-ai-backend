@@ -85,34 +85,35 @@ async function seed() {
   }
   console.log(`  ✅ ${defaultRoles.length} default custom roles seeded`);
 
-  // Create Superadmin user
+  // Create Superadmin user (only if missing; an existing account keeps its password)
   const bcrypt = await import('bcrypt');
-  const adminEmail = (process.env.SUPERADMIN_EMAIL || 'admin@bir.local').toLowerCase().trim();
-  const adminPassword = process.env.SUPERADMIN_PASSWORD || 'admin123456';
+  const adminEmail = process.env.SUPERADMIN_EMAIL?.toLowerCase().trim();
+  const adminPassword = process.env.SUPERADMIN_PASSWORD;
   const adminName = process.env.SUPERADMIN_NAME || 'Super Admin';
-  console.log(`  👑 Creating superadmin user (${adminEmail})...`);
-  const passwordHash = await bcrypt.hash(adminPassword, 12);
-  await prisma.user.upsert({
-    where: { email: adminEmail },
-    update: {
-      passwordHash,
-      name: adminName,
-      role: 'SUPER_ADMIN',
-      isActive: true,
-      onboardingDone: true,
-    },
-    create: {
-      email: adminEmail,
-      passwordHash,
-      name: adminName,
-      role: 'SUPER_ADMIN',
-      isActive: true,
-      onboardingDone: true,
-      profile: { create: {} },
-      preferences: { create: {} },
-    },
-  });
-  console.log(`  ✅ Superadmin created (${adminEmail} / ${adminPassword})`);
+  if (!adminEmail || !adminPassword) {
+    console.log('  ⚠️  SUPERADMIN_EMAIL / SUPERADMIN_PASSWORD not set; skipping superadmin seed.');
+  } else {
+    console.log(`  👑 Ensuring superadmin user (${adminEmail})...`);
+    await prisma.user.upsert({
+      where: { email: adminEmail },
+      update: {
+        role: 'SUPER_ADMIN',
+        isActive: true,
+        onboardingDone: true,
+      },
+      create: {
+        email: adminEmail,
+        passwordHash: await bcrypt.hash(adminPassword, 12),
+        name: adminName,
+        role: 'SUPER_ADMIN',
+        isActive: true,
+        onboardingDone: true,
+        profile: { create: {} },
+        preferences: { create: {} },
+      },
+    });
+    console.log(`  ✅ Superadmin ready (${adminEmail})`);
+  }
 
   // Seed economic indicators
   console.log('  📊 Seeding economic indicators & baseline observations...');

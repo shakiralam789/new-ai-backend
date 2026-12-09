@@ -15,6 +15,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AiAnalyticsService } from './ai-analytics.service.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { RequirePermissions } from '../common/decorators/permissions.decorator.js';
+import { UpdateAiAlertsDto, UpdateAiPricingDto } from './dto/ai-analytics.dto.js';
 let AiAnalyticsController = class AiAnalyticsController {
     analyticsService;
     constructor(analyticsService) {
@@ -100,7 +101,7 @@ __decorate([
     ApiOperation({ summary: 'Update AI budget and alert thresholds' }),
     __param(0, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [UpdateAiAlertsDto]),
     __metadata("design:returntype", Promise)
 ], AiAnalyticsController.prototype, "updateAlerts", null);
 __decorate([
@@ -116,7 +117,7 @@ __decorate([
     __param(0, Param('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdateAiPricingDto]),
     __metadata("design:returntype", Promise)
 ], AiAnalyticsController.prototype, "updatePricing", null);
 AiAnalyticsController = __decorate([

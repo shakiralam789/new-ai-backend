@@ -11,6 +11,12 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ProfessionsService } from './professions.service.js';
 import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
+import {
+  ApproveProfessionDto,
+  CreateProfessionDto,
+  SubmitCustomProfessionDto,
+  UpdateProfessionDto,
+} from './dto/professions.dto.js';
 
 @ApiTags('Professions')
 @Controller('api/v1')
@@ -34,7 +40,7 @@ export class ProfessionsController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'User: Submit a custom profession for review' })
   async submitCustomProfession(
-    @Body() body: { title: string; category?: string },
+    @Body() body: SubmitCustomProfessionDto,
     @CurrentUser('id') userId: string,
   ) {
     return this.professionsService.submitCustomProfession(body.title, body.category, userId);
@@ -59,7 +65,7 @@ export class ProfessionsController {
   @RequirePermissions('manage_professions')
   @ApiOperation({ summary: 'Admin: Create a new approved profession' })
   async createProfession(
-    @Body() body: { title: string; category: string },
+    @Body() body: CreateProfessionDto,
   ) {
     return this.professionsService.createProfessionByAdmin(body.title, body.category);
   }
@@ -71,7 +77,7 @@ export class ProfessionsController {
   @ApiOperation({ summary: 'Admin: Approve a pending profession' })
   async approveProfession(
     @Param('id') id: string,
-    @Body() body?: { category?: string },
+    @Body() body?: ApproveProfessionDto,
   ) {
     return this.professionsService.approveProfession(id, body?.category);
   }
@@ -92,7 +98,7 @@ export class ProfessionsController {
   @ApiOperation({ summary: 'Admin: Edit a profession' })
   async updateProfession(
     @Param('id') id: string,
-    @Body() body: { title?: string; category?: string },
+    @Body() body: UpdateProfessionDto,
   ) {
     return this.professionsService.updateProfession(id, body.title, body.category);
   }

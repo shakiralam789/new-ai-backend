@@ -8,15 +8,16 @@ var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
 var IngestionService_1;
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import Parser from 'rss-parser';
-import { execSync } from 'child_process';
+import { fetchPageHtml } from '../common/http/fetch-page.js';
 let IngestionService = IngestionService_1 = class IngestionService {
     prisma;
     aiService;
     logger = new Logger(IngestionService_1.name);
+    isIngesting = false;
     parser = new Parser({
         customFields: {
             item: [
@@ -39,8 +40,8 @@ let IngestionService = IngestionService_1 = class IngestionService {
         this.logger.log('🚀 Dynamic live news ingestion engine active.');
         setTimeout(async () => {
             try {
-                const todayStart = new Date();
-                todayStart.setHours(0, 0, 0, 0);
+                const dhakaDate = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+                const todayStart = new Date(`${dhakaDate}T00:00:00+06:00`);
                 const todayCount = await this.prisma.article.count({
                     where: { publishedAt: { gte: todayStart } },
                 });
@@ -146,93 +147,17 @@ let IngestionService = IngestionService_1 = class IngestionService {
             .replace(/\s*(?:…|\.{3,})\s*$/g, '')
             .trim();
     }
-    generateIntelligenceDossier(title, summary, sourceName) {
-        const text = `${title} ${summary}`.toLowerCase();
-        const whatHappened = summary.length > 25 ? summary : `${title}. Reported by ${sourceName}.`;
-        let whyItHappened = 'Driven by ongoing regulatory updates, market adjustments, and administrative decisions.';
-        if (text.includes('cricket') || text.includes('football') || text.includes('sport') || text.includes('match') || text.includes('tournament') || text.includes('খেলা')) {
-            whyItHappened = 'Scheduled domestic and international sporting tournaments, league operations, and athletic federation governance.';
-        }
-        else if (text.includes('price') || text.includes('inflation') || text.includes('cost') || text.includes('market') || text.includes('দাম') || text.includes('বাজার')) {
-            whyItHappened = 'Market price adjustments influenced by international commodity pricing, import tariffs, and domestic supply-chain logistics.';
-        }
-        else if (text.includes('bank') || text.includes('dollar') || text.includes('forex') || text.includes('remittance') || text.includes('ব্যাংক') || text.includes('ডলার')) {
-            whyItHappened = 'Central bank monetary governance and foreign exchange management aimed at liquidity and reserve balance.';
-        }
-        else if (text.includes('recruit') || text.includes('job') || text.includes('policy') || text.includes('ministry') || text.includes('চাকরি') || text.includes('নিয়োগ')) {
-            whyItHappened = 'Government departmental administrative restructuring and public procurement policy enforcement.';
-        }
-        else if (text.includes('port') || text.includes('container') || text.includes('customs') || text.includes('বন্দর')) {
-            whyItHappened = 'Supply chain throughput and digital clearing modernization across national commercial terminals.';
-        }
-        let bdImplications = 'Directly impacts policy predictability, economic momentum, and public administrative integrity in Bangladesh.';
-        if (text.includes('cricket') || text.includes('football') || text.includes('sport') || text.includes('খেলা')) {
-            bdImplications = 'Influences Bangladesh international sports standing, national pride, youth athlete development, and commercial sports media revenue.';
-        }
-        else if (text.includes('price') || text.includes('food') || text.includes('essential') || text.includes('inflation') || text.includes('দাম')) {
-            bdImplications = 'Directly affects household consumer budgets, cost-of-living thresholds, and industrial raw material input costs across urban centers.';
-        }
-        else if (text.includes('bank') || text.includes('dollar') || text.includes('remittance') || text.includes('reserve') || text.includes('রিজার্ভ')) {
-            bdImplications = 'Crucial for preserving import Letter of Credit capacity, defending currency stability, and satisfying macroeconomic benchmarks.';
-        }
-        else if (text.includes('job') || text.includes('recruit') || text.includes('wage') || text.includes('staff') || text.includes('বেতন')) {
-            bdImplications = 'Shapes formal sector employment opportunities, government workforce delivery, and youth career mobility.';
-        }
-        let careerBusinessImpact = 'Businesses should review contract terms and staffing plans; professionals should monitor sector benchmarks.';
-        if (text.includes('cricket') || text.includes('football') || text.includes('sport') || text.includes('খেলা')) {
-            careerBusinessImpact = 'Advertising agencies, broadcast networks, and corporate sponsors gain high-visibility brand exposure; athletic training facilities see increased enrollment.';
-        }
-        else if (text.includes('price') || text.includes('business') || text.includes('trader') || text.includes('market') || text.includes('বাজার')) {
-            careerBusinessImpact = 'Retailers, wholesalers, and commercial buyers face inventory cost fluctuations; corporate budgeting should build in price volatility cushions.';
-        }
-        else if (text.includes('bank') || text.includes('forex') || text.includes('export') || text.includes('it') || text.includes('রপ্তানি')) {
-            careerBusinessImpact = 'Exporters and IT service freelancers benefit from transparent exchange rates; importers must plan for foreign currency payment schedules.';
-        }
-        else if (text.includes('recruit') || text.includes('job') || text.includes('outsourcing') || text.includes('service') || text.includes('চাকরি')) {
-            careerBusinessImpact = 'Affects staffing agencies, public sector applicants, and service contractors; raises demand for certified professional skills.';
-        }
-        let whatHappensNext = 'Further administrative statements or policy circulars are expected within the next 30 to 60 days.';
-        if (text.includes('cricket') || text.includes('football') || text.includes('sport') || text.includes('খেলা')) {
-            whatHappensNext = 'Upcoming tournament fixtures and selection panel announcements will determine series standings and international rankings.';
-        }
-        else if (text.includes('price') || text.includes('market') || text.includes('দাম')) {
-            whatHappensNext = 'District administrations and national consumer protection agencies will step up market monitoring; prices expected to stabilize as supply pipelines arrive.';
-        }
-        else if (text.includes('policy') || text.includes('court') || text.includes('ministry') || text.includes('bppa') || text.includes('আদালত')) {
-            whatHappensNext = 'Inter-ministerial consultations and legal framework amendments will decide final implementation guidelines.';
-        }
-        else if (text.includes('bank') || text.includes('reserve') || text.includes('ব্যাংক')) {
-            whatHappensNext = 'Commercial banks will align lending and deposit spreads; central bank will publish updated weekly reserve bulletins.';
-        }
-        const indicatorsToWatch = [];
-        if (text.includes('cricket') || text.includes('football') || text.includes('sport') || text.includes('খেলা')) {
-            indicatorsToWatch.push('ICC and FIFA team standings and official ranking tables');
-            indicatorsToWatch.push('Bangladesh Cricket Board (BCB) / BFF executive decisions');
-            indicatorsToWatch.push('Player match fitness and squad selection notices');
-        }
-        else if (text.includes('price') || text.includes('inflation') || text.includes('দাম')) {
-            indicatorsToWatch.push('Department of Agricultural Marketing retail price index');
-            indicatorsToWatch.push('National Board of Revenue customs tariff notifications');
-            indicatorsToWatch.push('Khatunganj and Karwan Bazar wholesale commodity rates');
-        }
-        else if (text.includes('bank') || text.includes('dollar') || text.includes('ডলার')) {
-            indicatorsToWatch.push('Bangladesh Bank weekly gross and net reserve figures (BPM6)');
-            indicatorsToWatch.push('Interbank crawling peg transaction volume');
-            indicatorsToWatch.push('Inward remittance flows via official banking & MFS channels');
-        }
-        else {
-            indicatorsToWatch.push('Official gazette circulars from relevant ministries');
-            indicatorsToWatch.push('Industry association stakeholder feedback and press releases');
-            indicatorsToWatch.push('Quarterly public service performance metrics');
-        }
+    toAnalysisData(dossier) {
+        const nonEmpty = (values) => values.filter((v) => typeof v === 'string' && v.trim().length > 0);
         return {
-            whatHappened,
-            whyItHappened,
-            bdImplications,
-            careerBusinessImpact,
-            whatHappensNext,
-            indicatorsToWatch,
-            confidenceLevel: 'high',
+            whatChanged: dossier.whatHappened || null,
+            whyItMatters: dossier.whyItHappened || null,
+            bdImplications: dossier.bdImplications || null,
+            firstOrderEffects: nonEmpty([dossier.careerBusinessImpact]),
+            secondOrderEffects: nonEmpty([dossier.whatHappensNext]),
+            whatToMonitor: nonEmpty(dossier.indicatorsToWatch || []),
+            confidenceLevel: dossier.confidenceLevel || null,
+            modelVersion: dossier.modelVersion || null,
         };
     }
     dynamicTopicRules = [];
@@ -425,31 +350,7 @@ let IngestionService = IngestionService_1 = class IngestionService {
             return candidate;
         }
         if (canonicalUrl && (canonicalUrl.startsWith('http://') || canonicalUrl.startsWith('https://'))) {
-            let pageHtml = null;
-            try {
-                const res = await fetch(canonicalUrl, {
-                    headers: {
-                        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-                        'Accept-Language': 'en-US,en;q=0.5',
-                    },
-                    signal: AbortSignal.timeout(4000),
-                });
-                if (res.ok) {
-                    pageHtml = await res.text();
-                }
-            }
-            catch {
-            }
-            if (!pageHtml) {
-                try {
-                    const safeUrl = canonicalUrl.replace(/"/g, '\\"');
-                    const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
-                    pageHtml = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
-                }
-                catch {
-                }
-            }
+            const pageHtml = await fetchPageHtml(canonicalUrl, { timeoutMs: 4000 });
             if (pageHtml) {
                 const ogMatch = pageHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
                     pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
@@ -507,6 +408,25 @@ let IngestionService = IngestionService_1 = class IngestionService {
         }
     }
     async ingestAllSources() {
+        if (this.isIngesting) {
+            this.logger.warn('Crawl already in progress; skipping this trigger.');
+            return {
+                success: false,
+                alreadyRunning: true,
+                sourcesChecked: 0,
+                newArticlesIngested: 0,
+                totalArticles: await this.prisma.article.count(),
+            };
+        }
+        this.isIngesting = true;
+        try {
+            return await this.runIngestion();
+        }
+        finally {
+            this.isIngesting = false;
+        }
+    }
+    async runIngestion() {
         const sources = await this.prisma.newsSource.findMany({
             where: {
                 isEnabled: true,
@@ -556,42 +476,23 @@ let IngestionService = IngestionService_1 = class IngestionService {
                     if (isNaN(pubDate.getTime()) || (Date.now() - pubDate.getTime() > 28 * 60 * 60 * 1000)) {
                         continue;
                     }
-                    let analysisData = this.generateIntelligenceDossier(title, summary, source.name);
+                    let aiDossier = null;
                     if (this.aiService.isAvailable()) {
                         try {
-                            const aiDossier = await this.aiService.generateIntelligence(title, summary, source.name);
-                            if (aiDossier) {
-                                analysisData = aiDossier;
-                            }
+                            aiDossier = await this.aiService.generateIntelligence(title, summary, source.name);
                         }
                         catch (err) {
-                            this.logger.warn(`Gemini analysis fallback used: ${err.message}`);
+                            this.logger.warn(`AI analysis failed; storing article without analysis: ${err.message}`);
                         }
                     }
                     let topics = this.classifyTopics(`${title} ${cleanText}`, dynamicRules);
-                    if (analysisData.topics && Array.isArray(analysisData.topics) && analysisData.topics.length > 0) {
-                        topics = analysisData.topics.map((t) => ({ topic: t, confidence: 0.95 }));
+                    if (aiDossier?.topics && Array.isArray(aiDossier.topics) && aiDossier.topics.length > 0) {
+                        topics = aiDossier.topics.map((t) => ({ topic: t, confidence: 0.95 }));
                     }
                     const entities = this.extractEntities(`${title} ${cleanText}`);
                     const imageUrl = await this.fetchRealCoverImage(link, item, rawContent, source.domain);
                     const isBangla = source.language === 'bn' || /[\u0980-\u09FF]/.test(title);
-                    let fullContent = cleanText;
-                    const isTruncated = fullContent.length < 750 ||
-                        (!fullContent.includes('\n\n') && fullContent.length < 900) ||
-                        fullContent.endsWith('...') ||
-                        fullContent.endsWith('…') ||
-                        /\[\s*(?:…|\.{2,})\s*\]\s*$/.test(fullContent);
-                    if (isTruncated && this.aiService.isAvailable()) {
-                        try {
-                            const expanded = await this.aiService.expandFullArticle(title, summary, source.name, isBangla ? 'bn' : (source.language || 'en'));
-                            if (expanded && expanded.length > fullContent.length) {
-                                fullContent = expanded;
-                            }
-                        }
-                        catch (err) {
-                            this.logger.warn(`AI content hydration during ingestion failed: ${err.message}`);
-                        }
-                    }
+                    const fullContent = cleanText;
                     let titleBn = isBangla ? title : null;
                     let summaryBn = isBangla ? summary : null;
                     let titleEn = !isBangla ? title : null;
@@ -626,53 +527,46 @@ let IngestionService = IngestionService_1 = class IngestionService {
                             this.logger.warn(`AI translation to English during ingestion failed: ${err.message}`);
                         }
                     }
-                    await this.prisma.article.create({
-                        data: {
-                            sourceId: source.id,
-                            canonicalUrl: link,
-                            originalUrl: link,
-                            title,
-                            titleBn,
-                            titleEn,
-                            summary,
-                            summaryBn,
-                            summaryEn,
-                            content: fullContent.slice(0, 10000),
-                            imageUrl,
-                            language: isBangla ? 'bn' : (source.language || 'en'),
-                            status: 'PUBLISHED',
-                            publishedAt: isNaN(pubDate.getTime()) ? new Date() : pubDate,
-                            nationalScore: Math.floor(Math.random() * 20) + 75,
-                            qualityScore: source.reliabilityRating,
-                            topics: {
-                                create: topics.map((t) => ({
-                                    topic: t.topic,
-                                    confidence: t.confidence,
-                                })),
-                            },
-                            entities: {
-                                create: entities.map((e) => ({
-                                    entityType: e.entityType,
-                                    entityName: e.entityName,
-                                    confidence: e.confidence,
-                                })),
-                            },
-                            analyses: {
-                                create: {
-                                    whatChanged: analysisData.whatHappened,
-                                    whyItMatters: analysisData.whyItHappened,
-                                    bdImplications: analysisData.bdImplications,
-                                    firstOrderEffects: [analysisData.careerBusinessImpact],
-                                    secondOrderEffects: [analysisData.whatHappensNext],
-                                    risks: ['Policy implementation delays', 'Market volatility'],
-                                    opportunities: [analysisData.careerBusinessImpact],
-                                    whatToMonitor: analysisData.indicatorsToWatch,
-                                    confidenceLevel: analysisData.confidenceLevel || 'high',
-                                    modelVersion: analysisData.modelVersion || 'gemini-1.5-flash',
+                    try {
+                        await this.prisma.article.create({
+                            data: {
+                                sourceId: source.id,
+                                canonicalUrl: link,
+                                originalUrl: link,
+                                title,
+                                titleBn,
+                                titleEn,
+                                summary,
+                                summaryBn,
+                                summaryEn,
+                                content: fullContent.slice(0, 10000),
+                                imageUrl,
+                                language: isBangla ? 'bn' : (source.language || 'en'),
+                                status: 'PUBLISHED',
+                                publishedAt: isNaN(pubDate.getTime()) ? new Date() : pubDate,
+                                qualityScore: source.reliabilityRating,
+                                topics: {
+                                    create: topics.map((t) => ({
+                                        topic: t.topic,
+                                        confidence: t.confidence,
+                                    })),
                                 },
+                                entities: {
+                                    create: entities.map((e) => ({
+                                        entityType: e.entityType,
+                                        entityName: e.entityName,
+                                        confidence: e.confidence,
+                                    })),
+                                },
+                                ...(aiDossier ? { analyses: { create: this.toAnalysisData(aiDossier) } } : {}),
                             },
-                        },
-                    });
+                        });
+                    }
+                    catch (err) {
+                        if (err?.code === 'P2002')
+                            continue;
+                        throw err;
+                    }
                     newArticlesIngested++;
                     sourceNewCount++;
                 }
@@ -731,49 +625,29 @@ let IngestionService = IngestionService_1 = class IngestionService {
         const title = article.title;
         const summary = article.summary || article.content?.slice(0, 300) || title;
         const sourceName = article.source?.name || 'National Media';
-        let dossier = this.generateIntelligenceDossier(title, summary, sourceName);
-        if (this.aiService.isAvailable()) {
-            const aiDossier = await this.aiService.generateIntelligence(title, summary, sourceName);
-            if (aiDossier)
-                dossier = aiDossier;
+        if (!this.aiService.isAvailable()) {
+            throw new ServiceUnavailableException('AI analysis is not configured (GEMINI_API_KEY is not set).');
         }
+        const dossier = await this.aiService.generateIntelligence(title, summary, sourceName);
+        if (!dossier) {
+            throw new ServiceUnavailableException('AI analysis is temporarily unavailable. Please try again later.');
+        }
+        const analysisData = this.toAnalysisData(dossier);
         if (article.analyses && article.analyses.length > 0) {
             await this.prisma.articleAnalysis.update({
                 where: { id: article.analyses[0].id },
-                data: {
-                    whatChanged: dossier.whatHappened,
-                    whyItMatters: dossier.whyItHappened,
-                    bdImplications: dossier.bdImplications,
-                    firstOrderEffects: [dossier.careerBusinessImpact],
-                    secondOrderEffects: [dossier.whatHappensNext],
-                    opportunities: [dossier.careerBusinessImpact],
-                    whatToMonitor: dossier.indicatorsToWatch,
-                    confidenceLevel: dossier.confidenceLevel,
-                    modelVersion: dossier.modelVersion || 'gemini-1.5-flash',
-                },
+                data: analysisData,
             });
         }
         else {
             await this.prisma.articleAnalysis.create({
-                data: {
-                    articleId: article.id,
-                    whatChanged: dossier.whatHappened,
-                    whyItMatters: dossier.whyItHappened,
-                    bdImplications: dossier.bdImplications,
-                    firstOrderEffects: [dossier.careerBusinessImpact],
-                    secondOrderEffects: [dossier.whatHappensNext],
-                    risks: ['Policy implementation delays', 'Market volatility'],
-                    opportunities: [dossier.careerBusinessImpact],
-                    whatToMonitor: dossier.indicatorsToWatch,
-                    confidenceLevel: dossier.confidenceLevel,
-                    modelVersion: dossier.modelVersion || 'gemini-1.5-flash',
-                },
+                data: { articleId: article.id, ...analysisData },
             });
         }
         return {
             success: true,
             articleId,
-            modelVersion: dossier.modelVersion || 'gemini-1.5-flash',
+            modelVersion: dossier.modelVersion,
             dossier,
         };
     }

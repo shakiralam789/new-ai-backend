@@ -14,6 +14,7 @@ import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestj
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SourcesService } from './sources.service.js';
 import { Roles, RequirePermissions } from '../common/decorators/index.js';
+import { CreateSourceDto, UpdateSourceDto } from './dto/sources.dto.js';
 let SourcesController = class SourcesController {
     sourcesService;
     constructor(sourcesService) {
@@ -59,7 +60,7 @@ __decorate([
     ApiOperation({ summary: 'Create new source' }),
     __param(0, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [CreateSourceDto]),
     __metadata("design:returntype", Promise)
 ], SourcesController.prototype, "create", null);
 __decorate([
@@ -89,7 +90,7 @@ __decorate([
     __param(0, Param('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdateSourceDto]),
     __metadata("design:returntype", Promise)
 ], SourcesController.prototype, "update", null);
 __decorate([

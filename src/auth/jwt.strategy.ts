@@ -3,12 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { AuthService } from './auth.service.js';
-
-interface JwtPayload {
-  sub: string;
-  email: string;
-  role: string;
-}
+import { JwtPayload, resolveJwtSecret } from './jwt-config.js';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -19,17 +14,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey:
-        configService.get<string>('JWT_SECRET') ||
-        'dev-secret-change-in-production-32chars-min',
+      secretOrKey: resolveJwtSecret(configService),
     });
   }
 
   async validate(payload: JwtPayload) {
-    const user = await this.authService.validateUser(payload.sub);
-    if (!user) {
-      return null;
-    }
-    return user;
+    // Tokens issued before token versioning have no `tv`; they count as version 0.
+    return this.authService.validateUser(payload.sub, payload.tv ?? 0);
   }
 }

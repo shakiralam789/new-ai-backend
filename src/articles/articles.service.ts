@@ -2,7 +2,10 @@ import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/com
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
-import { execSync } from 'child_process';
+import { fetchPageHtml } from '../common/http/fetch-page.js';
+
+/** How recent an interest-matched article must be to rank ahead of the general feed. */
+const PRIORITY_WINDOW_HOURS = 72;
 
 @Injectable()
 export class ArticlesService implements OnModuleInit {
@@ -60,8 +63,10 @@ export class ArticlesService implements OnModuleInit {
   public async getDateFilter(dateStr?: string): Promise<{ gte: Date; lte: Date; dateStr: string } | null> {
     // If dateStr is an explicit historical date 'YYYY-MM-DD', strictly filter to that date
     if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-      const start = new Date(`${dateStr}T00:00:00.000Z`);
-      const end = new Date(`${dateStr}T23:59:59.999Z`);
+      // A calendar date means that day in Bangladesh time (UTC+6, no DST).
+      const start = new Date(`${dateStr}T00:00:00.000+06:00`);
+      const end = new Date(`${dateStr}T23:59:59.999+06:00`);
+      if (isNaN(start.getTime())) return null;
       return { gte: start, lte: end, dateStr };
     }
     // For live continuous feed ('today', 'all', 'current', 'feed', or undefined):
@@ -453,28 +458,56 @@ export class ArticlesService implements OnModuleInit {
       where.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
     }
 
-    // Personalization: prioritize user topics + high-relevance national stories
-    if (userInterestSlugs.length > 0) {
-      where.OR = [
-        { topics: { some: { topic: { in: userInterestSlugs } } } },
-        { nationalScore: { gte: 65 } },
-      ];
-    }
+    const include = {
+      source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+      topics: { select: { topic: true, confidence: true } },
+      analyses: true,
+    };
+    const orderBy = { publishedAt: 'desc' as const };
 
-    const [articles, total] = await Promise.all([
-      this.prisma.article.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { publishedAt: 'desc' },
-        include: {
-          source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-          topics: { select: { topic: true, confidence: true } },
-          analyses: true,
-        },
-      }),
-      this.prisma.article.count({ where }),
-    ]);
+    let articles: any[];
+    let total: number;
+
+    if (userInterestSlugs.length === 0) {
+      [articles, total] = await Promise.all([
+        this.prisma.article.findMany({ where, skip, take: limit, orderBy, include }),
+        this.prisma.article.count({ where }),
+      ]);
+    } else {
+      // Ranking: fresh articles in the user's interests come first, then everything else
+      // (including older interest matches) in date order. Without a date filter "fresh"
+      // means the last PRIORITY_WINDOW_HOURS; on a specific date, the whole day counts.
+      const priority = {
+        topics: { some: { topic: { in: userInterestSlugs } } },
+        ...(dateFilter ? {} : { publishedAt: { gte: new Date(Date.now() - PRIORITY_WINDOW_HOURS * 3600_000) } }),
+      };
+      const priorityWhere = { AND: [where, priority] };
+      const restWhere = { AND: [where, { NOT: priority }] };
+
+      const [priorityTotal, restTotal] = await Promise.all([
+        this.prisma.article.count({ where: priorityWhere }),
+        this.prisma.article.count({ where: restWhere }),
+      ]);
+      total = priorityTotal + restTotal;
+
+      // Page through the priority list first, then continue into the rest.
+      const priorityPage =
+        skip < priorityTotal
+          ? await this.prisma.article.findMany({ where: priorityWhere, skip, take: limit, orderBy, include })
+          : [];
+      const remaining = limit - priorityPage.length;
+      const restPage =
+        remaining > 0
+          ? await this.prisma.article.findMany({
+              where: restWhere,
+              skip: Math.max(0, skip - priorityTotal),
+              take: remaining,
+              orderBy,
+              include,
+            })
+          : [];
+      articles = [...priorityPage, ...restPage];
+    }
 
     const enriched = articles.map((art) => {
       const matched = art.topics
@@ -567,33 +600,7 @@ export class ArticlesService implements OnModuleInit {
     if (!canonicalUrl || (!canonicalUrl.startsWith('http://') && !canonicalUrl.startsWith('https://'))) {
       return null;
     }
-    let pageHtml: string | null = null;
-    try {
-      const res = await fetch(canonicalUrl, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-          'Accept-Language': 'en-US,en;q=0.5',
-        },
-        signal: AbortSignal.timeout(4000),
-      });
-      if (res.ok) {
-        pageHtml = await res.text();
-      }
-    } catch {
-      // Ignore
-    }
-
-    if (!pageHtml) {
-      try {
-        const safeUrl = canonicalUrl.replace(/"/g, '\\"');
-        const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
-        pageHtml = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
-      } catch {
-        // Ignore
-      }
-    }
+    const pageHtml = await fetchPageHtml(canonicalUrl, { timeoutMs: 4000 });
 
     if (pageHtml) {
       const ogMatch =
@@ -886,9 +893,7 @@ export class ArticlesService implements OnModuleInit {
     source?: { name: string } | null;
     language?: string | null;
   }): Promise<string | null> {
-    const sourceName = article.source?.name || 'News Wire';
-
-    // 1. Try scraping original source page if canonicalUrl is available
+    // Try scraping the original source page if canonicalUrl is available
     if (article.canonicalUrl) {
       const scraped = await this.scrapeWebArticle(article.canonicalUrl);
       if (scraped && scraped.length >= 350) {
@@ -897,23 +902,8 @@ export class ArticlesService implements OnModuleInit {
       }
     }
 
-    // 2. If blocked or unavailable, use AI journalistic synthesizer to generate comprehensive dispatch
-    if (this.aiService.isAvailable()) {
-      try {
-        const expanded = await this.aiService.expandFullArticle(
-          article.title,
-          article.summary || article.content || article.title,
-          sourceName,
-          article.language || 'en',
-        );
-        if (expanded && expanded.length >= 300) {
-          return expanded;
-        }
-      } catch (err: any) {
-        this.logger.warn(`AI article content expansion failed: ${err.message}`);
-      }
-    }
-
+    // No AI fallback: an AI-written "full article" would be presented as the publisher's
+    // text. If scraping fails, the reader sees the RSS summary and the source link.
     return null;
   }
 
@@ -922,37 +912,11 @@ export class ArticlesService implements OnModuleInit {
    */
   private async scrapeWebArticle(url: string): Promise<string | null> {
     try {
-      let html: string | null = null;
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 5000);
-        const res = await fetch(url, {
-          signal: controller.signal,
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
-          },
-        });
-        clearTimeout(timeout);
-        if (res.ok) {
-          html = await res.text();
-        }
-      } catch {
-        // fetch failed or timed out
-      }
-
-      // Resilient curl fallback if direct fetch blocked or failed
-      if (!html || html.includes('Cloudflare') || html.includes('Attention Required')) {
-        try {
-          const safeUrl = url.replace(/"/g, '\\"');
-          const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
-          html = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
-        } catch {
-          // ignore curl error
-        }
-      }
+      // Safe fetch with a no-shell curl fallback when the page is missing or a bot-block page
+      let html = await fetchPageHtml(url, {
+        timeoutMs: 5000,
+        isBlocked: (page) => page.includes('Cloudflare') || page.includes('Attention Required'),
+      });
 
       if (!html) return null;
 
@@ -1034,8 +998,14 @@ export class ArticlesService implements OnModuleInit {
     return true;
   }
 
+  /** Cheap existence check (findById may scrape the source page). */
+  private async assertArticleExists(articleId: string) {
+    const exists = await this.prisma.article.findUnique({ where: { id: articleId }, select: { id: true } });
+    if (!exists) throw new NotFoundException('Article not found');
+  }
+
   async saveArticle(userId: string, articleId: string) {
-    await this.findById(articleId);
+    await this.assertArticleExists(articleId);
     return this.prisma.savedArticle.upsert({
       where: { userId_articleId: { userId, articleId } },
       create: { userId, articleId },
@@ -1172,7 +1142,7 @@ export class ArticlesService implements OnModuleInit {
   }
 
   async addFeedback(userId: string, articleId: string, rawType: string) {
-    await this.findById(articleId);
+    await this.assertArticleExists(articleId);
     const mappedType = (rawType === 'helpful' || rawType === 'RELEVANT' || rawType === 'MORE_LIKE_THIS')
       ? 'RELEVANT'
       : 'IRRELEVANT';
@@ -1184,6 +1154,7 @@ export class ArticlesService implements OnModuleInit {
   }
 
   async recordReading(userId: string, articleId: string, durationSecs?: number) {
+    await this.assertArticleExists(articleId);
     return this.prisma.readingEvent.create({
       data: { userId, articleId, durationSecs },
     });
@@ -1270,27 +1241,28 @@ export class ArticlesService implements OnModuleInit {
       };
     }
 
-    // Fallback if AI is momentarily busy: synthesize 2 relevant questions from analysis or title
+    // Fallback if AI is unavailable: generic prompts for the chat box. Answers come only
+    // from stored analysis; when there is none they are left empty rather than invented.
     const firstAnalysis = article.analyses?.[0];
     const fallbackQuestions = isBn
       ? [
           {
             question: `এই ঘটনাটি কেন বাংলাদেশের বর্তমান প্রেক্ষাপটে অত্যন্ত তাৎপর্যপূর্ণ?`,
-            answer: firstAnalysis?.bdImplications || article.summary || 'এটি সংশ্লিষ্ট খাতের নীতি নির্ধারণ ও বাজার স্থিতিশীলতায় ভূমিকা রাখবে।',
+            answer: firstAnalysis?.bdImplications || '',
           },
           {
             question: `সামনের দিনগুলোতে এই পরিস্থিতির সম্ভাব্য প্রভাব ও কী লক্ষ্য রাখা উচিত?`,
-            answer: firstAnalysis?.secondOrderEffects?.[0] || 'আসন্ন মাসগুলোতে সংশ্লিষ্ট কর্তৃপক্ষের আনুষ্ঠানিক নির্দেশনা এবং বাজার প্রতিক্রিয়ার ওপর নজর রাখা প্রয়োজন।',
+            answer: firstAnalysis?.secondOrderEffects?.[0] || '',
           },
         ]
       : [
           {
             question: `What is the core significance of this development in the current context?`,
-            answer: firstAnalysis?.bdImplications || article.summary || 'This directly affects policy stability and sector-specific operational certainty.',
+            answer: firstAnalysis?.bdImplications || '',
           },
           {
             question: `What are the forward-looking ramifications and what should stakeholders monitor next?`,
-            answer: firstAnalysis?.secondOrderEffects?.[0] || 'Stakeholders should monitor upcoming administrative notices and market response in the coming weeks.',
+            answer: firstAnalysis?.secondOrderEffects?.[0] || '',
           },
         ];
 

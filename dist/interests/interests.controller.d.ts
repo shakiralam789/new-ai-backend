@@ -1,5 +1,6 @@
 import { InterestsService } from './interests.service.js';
 import { IngestionService } from '../ingestion/ingestion.service.js';
+import { CreateInterestCategoryDto, SetUserInterestsDto, UpdateInterestCategoryDto } from './dto/interests.dto.js';
 export declare class InterestsController {
     private readonly interestsService;
     private readonly ingestionService;
@@ -33,17 +34,7 @@ export declare class InterestsController {
         negativeKeywords: string[];
         sortOrder: number;
     }[]>;
-    createCategory(body: {
-        nameEn: string;
-        nameBn?: string;
-        slug?: string;
-        icon?: string;
-        description?: string;
-        keywords?: string[];
-        negativeKeywords?: string[];
-        sortOrder?: number;
-        isActive?: boolean;
-    }): Promise<{
+    createCategory(body: CreateInterestCategoryDto): Promise<{
         id: string;
         isActive: boolean;
         slug: string;
@@ -55,17 +46,7 @@ export declare class InterestsController {
         negativeKeywords: string[];
         sortOrder: number;
     }>;
-    updateCategory(id: string, body: {
-        nameEn?: string;
-        nameBn?: string;
-        slug?: string;
-        icon?: string;
-        description?: string;
-        keywords?: string[];
-        negativeKeywords?: string[];
-        sortOrder?: number;
-        isActive?: boolean;
-    }): Promise<{
+    updateCategory(id: string, body: UpdateInterestCategoryDto): Promise<{
         id: string;
         isActive: boolean;
         slug: string;
@@ -105,9 +86,7 @@ export declare class InterestsController {
         userId: string;
         categoryId: string;
     })[]>;
-    setMyInterests(userId: string, body: {
-        categoryIds: string[];
-    }): Promise<({
+    setMyInterests(userId: string, body: SetUserInterestsDto): Promise<({
         category: {
             id: string;
             isActive: boolean;

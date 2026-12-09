@@ -1,4 +1,5 @@
 import { ProfessionsService } from './professions.service.js';
+import { ApproveProfessionDto, CreateProfessionDto, SubmitCustomProfessionDto, UpdateProfessionDto } from './dto/professions.dto.js';
 export declare class ProfessionsController {
     private readonly professionsService;
     constructor(professionsService: ProfessionsService);
@@ -11,10 +12,7 @@ export declare class ProfessionsController {
         title: string;
         submittedBy: string | null;
     }[]>;
-    submitCustomProfession(body: {
-        title: string;
-        category?: string;
-    }, userId: string): Promise<{
+    submitCustomProfession(body: SubmitCustomProfessionDto, userId: string): Promise<{
         id: string;
         createdAt: Date;
         updatedAt: Date;
@@ -40,10 +38,7 @@ export declare class ProfessionsController {
             total: number;
         };
     }>;
-    createProfession(body: {
-        title: string;
-        category: string;
-    }): Promise<{
+    createProfession(body: CreateProfessionDto): Promise<{
         id: string;
         createdAt: Date;
         updatedAt: Date;
@@ -52,9 +47,7 @@ export declare class ProfessionsController {
         title: string;
         submittedBy: string | null;
     }>;
-    approveProfession(id: string, body?: {
-        category?: string;
-    }): Promise<{
+    approveProfession(id: string, body?: ApproveProfessionDto): Promise<{
         id: string;
         createdAt: Date;
         updatedAt: Date;
@@ -72,10 +65,7 @@ export declare class ProfessionsController {
         title: string;
         submittedBy: string | null;
     }>;
-    updateProfession(id: string, body: {
-        title?: string;
-        category?: string;
-    }): Promise<{
+    updateProfession(id: string, body: UpdateProfessionDto): Promise<{
         id: string;
         createdAt: Date;
         updatedAt: Date;

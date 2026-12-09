@@ -80,9 +80,9 @@ export declare class ArticlesService implements OnModuleInit {
             evidence: {
                 id: string;
                 evidence: string;
+                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
-                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
@@ -239,6 +239,7 @@ export declare class ArticlesService implements OnModuleInit {
     }): Promise<string | null>;
     private scrapeWebArticle;
     private isValidNewsParagraph;
+    private assertArticleExists;
     saveArticle(userId: string, articleId: string): Promise<{
         id: string;
         createdAt: Date;

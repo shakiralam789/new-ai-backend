@@ -117,6 +117,7 @@ export declare class PermissionsService {
         customRoleId: string | null;
         isActive: boolean;
         onboardingDone: boolean;
+        tokenVersion: number;
         createdAt: Date;
         updatedAt: Date;
     }>;
@@ -145,6 +146,7 @@ export declare class PermissionsService {
         customRoleId: string | null;
         isActive: boolean;
         onboardingDone: boolean;
+        tokenVersion: number;
         createdAt: Date;
         updatedAt: Date;
     }>;
@@ -157,6 +159,7 @@ export declare class PermissionsService {
         customRoleId: string | null;
         isActive: boolean;
         onboardingDone: boolean;
+        tokenVersion: number;
         createdAt: Date;
         updatedAt: Date;
     }>;
@@ -174,6 +177,7 @@ export declare class PermissionsService {
                 customRoleId: string | null;
                 isActive: boolean;
                 onboardingDone: boolean;
+                tokenVersion: number;
                 createdAt: Date;
                 updatedAt: Date;
             } | null;
@@ -217,6 +221,7 @@ export declare class PermissionsService {
                 customRoleId: string | null;
                 isActive: boolean;
                 onboardingDone: boolean;
+                tokenVersion: number;
                 createdAt: Date;
                 updatedAt: Date;
             } | null;

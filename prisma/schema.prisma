@@ -39,6 +39,7 @@ model User {
   customRoleId   String?  @map("custom_role_id")
   isActive       Boolean  @default(true) @map("is_active")
   onboardingDone Boolean  @default(false) @map("onboarding_done")
+  tokenVersion   Int      @default(0) @map("token_version") // bumped on password change/reset to revoke older JWTs
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
@@ -758,6 +759,7 @@ model OtpVerification {
   metadata  Json?    // Stores pending name, hashed password for SIGNUP until verified
   expiresAt DateTime @map("expires_at")
   isUsed    Boolean  @default(false) @map("is_used")
+  attempts  Int      @default(0) // wrong guesses so far; the code is burned after MAX_OTP_ATTEMPTS
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([email, type])

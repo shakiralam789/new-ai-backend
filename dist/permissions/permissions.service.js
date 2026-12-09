@@ -11,6 +11,7 @@ var PermissionsService_1;
 import { Injectable, Logger, NotFoundException, ConflictException, BadRequestException, } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { signUserToken } from '../auth/jwt-config.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MailService } from '../mail/mail.service.js';
 import * as bcrypt from 'bcrypt';
@@ -252,8 +253,10 @@ let PermissionsService = PermissionsService_1 = class PermissionsService {
                 include: { customRole: true },
             });
         }
-        const plainPassword = data.password?.trim() || 'RadarTeam2026!';
-        const passwordHash = await bcrypt.hash(plainPassword, 10);
+        if (!data.password?.trim()) {
+            throw new BadRequestException('A password of at least 8 characters is required to create a new team member.');
+        }
+        const passwordHash = await bcrypt.hash(data.password.trim(), 12);
         return this.prisma.user.create({
             data: {
                 name: data.name.trim(),
@@ -562,7 +565,7 @@ let PermissionsService = PermissionsService_1 = class PermissionsService {
             where: { token },
             include: { user: true, customRole: true },
         });
-        if (!inv || inv.status !== 'PENDING') {
+        if (!inv || inv.status !== 'PENDING' || !inv.needsPasswordSetup) {
             throw new BadRequestException('Invalid or expired invitation.');
         }
         if (new Date() > inv.expiresAt) {
@@ -574,10 +577,17 @@ let PermissionsService = PermissionsService_1 = class PermissionsService {
         if (!inv.user) {
             throw new BadRequestException('Invited user account not found.');
         }
+        const claimed = await this.prisma.teamInvitation.updateMany({
+            where: { id: inv.id, needsPasswordSetup: true },
+            data: { needsPasswordSetup: false },
+        });
+        if (claimed.count !== 1) {
+            throw new BadRequestException('Invalid or expired invitation.');
+        }
         const passwordHash = await bcrypt.hash(password.trim(), 12);
-        const updatedUser = await this.prisma.user.update({
+        const { tokenVersion, ...updatedUser } = await this.prisma.user.update({
             where: { id: inv.user.id },
-            data: { passwordHash },
+            data: { passwordHash, tokenVersion: { increment: 1 } },
             select: {
                 id: true,
                 name: true,
@@ -585,17 +595,10 @@ let PermissionsService = PermissionsService_1 = class PermissionsService {
                 role: true,
                 customRoleId: true,
                 onboardingDone: true,
+                tokenVersion: true,
             },
         });
-        await this.prisma.teamInvitation.update({
-            where: { id: inv.id },
-            data: { needsPasswordSetup: false },
-        });
-        const jwtToken = await this.jwtService.signAsync({
-            sub: updatedUser.id,
-            email: updatedUser.email,
-            role: updatedUser.role,
-        });
+        const jwtToken = await signUserToken(this.jwtService, { ...updatedUser, tokenVersion });
         return {
             token: jwtToken,
             user: updatedUser,

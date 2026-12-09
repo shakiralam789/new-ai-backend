@@ -2,6 +2,7 @@ import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestj
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { SourcesService } from './sources.service.js';
 import { Roles, RequirePermissions } from '../common/decorators/index.js';
+import { CreateSourceDto, UpdateSourceDto } from './dto/sources.dto.js';
 
 @ApiTags('Admin - Sources')
 @ApiBearerAuth()
@@ -27,7 +28,7 @@ export class SourcesController {
   @Roles('ADMIN')
   @RequirePermissions('manage_sources')
   @ApiOperation({ summary: 'Create new source' })
-  async create(@Body() body: any) {
+  async create(@Body() body: CreateSourceDto) {
     return this.sourcesService.create(body);
   }
 
@@ -51,7 +52,7 @@ export class SourcesController {
   @Roles('ADMIN')
   @RequirePermissions('manage_sources')
   @ApiOperation({ summary: 'Update source settings' })
-  async update(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+  async update(@Param('id') id: string, @Body() body: UpdateSourceDto) {
     return this.sourcesService.update(id, body);
   }
 

@@ -4,10 +4,26 @@ import { UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { promises as fs } from 'fs';
 import { join } from 'path';
+import { JwtService } from '@nestjs/jwt';
+import { signUserToken } from '../auth/jwt-config.js';
+
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['jpg', 'png', 'webp', 'gif']);
+
+/** Returns a new object holding only the listed keys whose values are not undefined. */
+function pickDefined<T extends object, K extends keyof T>(source: T, keys: K[]): Pick<T, K> {
+  const out = {} as Pick<T, K>;
+  for (const key of keys) {
+    if (source[key] !== undefined) out[key] = source[key];
+  }
+  return out;
+}
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwtService: JwtService,
+  ) {}
 
   /**
    * Change current user's password with old password verification
@@ -30,12 +46,15 @@ export class UsersService {
     }
 
     const passwordHash = await bcrypt.hash(newPass, 12);
-    await this.prisma.user.update({
+    // Bumping tokenVersion signs out every other session; this one gets a fresh token.
+    const updated = await this.prisma.user.update({
       where: { id: userId },
-      data: { passwordHash },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
+      select: { id: true, email: true, role: true, tokenVersion: true },
     });
 
-    return { message: 'Password changed successfully' };
+    const token = await signUserToken(this.jwtService, updated);
+    return { message: 'Password changed successfully', token };
   }
 
   async getPreferences(userId: string) {
@@ -62,10 +81,21 @@ export class UsersService {
       darkMode: boolean;
     }>,
   ) {
+    // Copy only known scalar fields so a request body can never smuggle in
+    // Prisma relation writes (e.g. `user: { update: { role: ... } }`).
+    const prefs = pickDefined(data, [
+      'preferredLanguage',
+      'analysisDepth',
+      'notificationFrequency',
+      'geographicCoverage',
+      'quietHoursStart',
+      'quietHoursEnd',
+      'darkMode',
+    ]);
     return this.prisma.userPreference.upsert({
       where: { userId },
-      create: { userId, ...data },
-      update: data,
+      create: { userId, ...prefs },
+      update: prefs,
     });
   }
 
@@ -90,7 +120,18 @@ export class UsersService {
       coverUrl?: string | null;
     }>,
   ) {
-    const { name, ...profileData } = data;
+    const { name } = data;
+    // Copy only known scalar fields so a request body can never smuggle in
+    // Prisma relation writes (e.g. `user: { update: { role: ... } }`).
+    const profileData = pickDefined(data, [
+      'profession',
+      'industry',
+      'company',
+      'location',
+      'bio',
+      'avatarUrl',
+      'coverUrl',
+    ]);
     if (name !== undefined) {
       await this.prisma.user.update({
         where: { id: userId },
@@ -124,7 +165,10 @@ export class UsersService {
 
     let ext = matches[1].toLowerCase();
     if (ext === 'jpeg') ext = 'jpg';
-    if (ext === 'svg+xml') ext = 'svg';
+    // SVG is rejected: it can carry script and is served from our own origin.
+    if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) {
+      throw new BadRequestException('Only JPEG, PNG, WebP or GIF images are allowed');
+    }
 
     const base64Data = matches[2];
     const buffer = Buffer.from(base64Data, 'base64');
@@ -154,6 +198,52 @@ export class UsersService {
       success: true,
       url: relativeUrl,
       type,
+    };
+  }
+
+  /**
+   * Public view of a member: display name, professional profile and interests only.
+   * Email, role, account status and preferences are left out on purpose.
+   */
+  async getPublicProfile(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        isActive: true,
+        createdAt: true,
+        profile: {
+          select: {
+            profession: true,
+            industry: true,
+            company: true,
+            location: true,
+            bio: true,
+            avatarUrl: true,
+            coverUrl: true,
+          },
+        },
+        interests: {
+          select: {
+            category: {
+              select: { id: true, slug: true, nameEn: true, nameBn: true, icon: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user || !user.isActive) {
+      throw new NotFoundException('User not found');
+    }
+
+    return {
+      id: user.id,
+      name: user.name,
+      createdAt: user.createdAt,
+      profile: user.profile,
+      interestCategories: user.interests.map((ui) => ui.category),
     };
   }
 
@@ -224,36 +314,35 @@ export class UsersService {
     limit?: number;
     offset?: number;
   }) {
-    const limit = Number(query.limit) || 20;
-    const offset = Number(query.offset) || 0;
+    const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 100);
+    const offset = Math.max(Number(query.offset) || 0, 0);
 
-    const where: any = {};
+    // Role filter and search are combined with AND, so searching keeps the role filter.
+    const conditions: any[] = [];
 
     if (query.role && query.role !== 'ALL') {
       if (query.role === 'SUPER_ADMIN') {
-        where.role = 'SUPER_ADMIN';
+        conditions.push({ role: 'SUPER_ADMIN' });
       } else if (query.role === 'ADMIN') {
-        where.OR = [
-          { role: 'ADMIN' },
-          { customRoleId: { not: null } },
-        ];
+        conditions.push({ OR: [{ role: 'ADMIN' }, { customRoleId: { not: null } }] });
       } else if (query.role === 'USER') {
-        where.role = 'USER';
-        where.customRoleId = null;
+        conditions.push({ role: 'USER', customRoleId: null });
       } else if (query.role === 'EDITOR') {
-        where.role = 'EDITOR';
+        conditions.push({ role: 'EDITOR' });
       }
     }
 
     if (query.search && query.search.trim()) {
       const term = query.search.trim();
-      where.OR = [
+      conditions.push({ OR: [
         { name: { contains: term, mode: 'insensitive' } },
         { email: { contains: term, mode: 'insensitive' } },
         { profile: { profession: { contains: term, mode: 'insensitive' } } },
         { profile: { company: { contains: term, mode: 'insensitive' } } },
-      ];
+      ] });
     }
+
+    const where = conditions.length > 0 ? { AND: conditions } : {};
 
     const [users, total, superAdminCount, adminTeamCount, readerCount, editorCount] = await Promise.all([
       this.prisma.user.findMany({

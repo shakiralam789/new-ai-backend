@@ -15,6 +15,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InterestsService } from './interests.service.js';
 import { IngestionService } from '../ingestion/ingestion.service.js';
 import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
+import { CreateInterestCategoryDto, SetUserInterestsDto, UpdateInterestCategoryDto, } from './dto/interests.dto.js';
 let InterestsController = class InterestsController {
     interestsService;
     ingestionService;
@@ -82,24 +83,26 @@ __decorate([
     ApiOperation({ summary: 'Admin: Create new interest category' }),
     __param(0, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [CreateInterestCategoryDto]),
     __metadata("design:returntype", Promise)
 ], InterestsController.prototype, "createCategory", null);
 __decorate([
     Patch('admin/interests/:id'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_interests'),
     ApiOperation({ summary: 'Admin: Update existing interest category' }),
     __param(0, Param('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdateInterestCategoryDto]),
     __metadata("design:returntype", Promise)
 ], InterestsController.prototype, "updateCategory", null);
 __decorate([
     Delete('admin/interests/:id'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_interests'),
     ApiOperation({ summary: 'Admin: Delete interest category' }),
     __param(0, Param('id')),
     __metadata("design:type", Function),
@@ -110,6 +113,7 @@ __decorate([
     Post('admin/interests/reclassify'),
     ApiBearerAuth(),
     Roles('ADMIN'),
+    RequirePermissions('manage_interests'),
     ApiOperation({ summary: 'Admin: Reclassify recent articles using dynamic rules' }),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", []),
@@ -131,7 +135,7 @@ __decorate([
     __param(0, CurrentUser('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, SetUserInterestsDto]),
     __metadata("design:returntype", Promise)
 ], InterestsController.prototype, "setMyInterests", null);
 __decorate([

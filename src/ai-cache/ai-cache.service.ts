@@ -450,10 +450,19 @@ export class AiCacheService implements OnModuleDestroy {
    */
   async resetMetrics(): Promise<void> {
     if (this.isConnected && this.redis) {
-      const keys = await this.redis.keys('ai:metrics:*');
-      if (keys.length > 0) {
-        await this.redis.del(...keys);
-      }
+      // Delete the known counters directly; KEYS scans the whole keyspace and blocks Redis.
+      await this.redis.del(
+        'ai:metrics:total_requests',
+        'ai:metrics:cache_hits',
+        'ai:metrics:cache_misses',
+        'ai:metrics:deduped_requests',
+        'ai:metrics:cost_saved_usd',
+        'ai:metrics:tokens_saved',
+        'ai:metrics:cache_latency_total',
+        'ai:metrics:cache_latency_count',
+        'ai:metrics:ai_latency_total',
+        'ai:metrics:ai_latency_count',
+      );
     }
   }
 }

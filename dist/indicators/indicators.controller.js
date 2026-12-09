@@ -14,6 +14,7 @@ import { Controller, Get, Post, Patch, Param, Body } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { IndicatorsService } from './indicators.service.js';
 import { Public, Roles, RequirePermissions } from '../common/decorators/index.js';
+import { UpdateIndicatorDto } from './dto/update-indicator.dto.js';
 let IndicatorsController = class IndicatorsController {
     indicatorsService;
     constructor(indicatorsService) {
@@ -22,9 +23,6 @@ let IndicatorsController = class IndicatorsController {
     async getIndicators() {
         const data = await this.indicatorsService.getLatestIndicators();
         return { data };
-    }
-    async syncIndicators() {
-        return this.indicatorsService.syncAllTrustedIndicators(true);
     }
     async adminSyncIndicators() {
         return this.indicatorsService.syncAllTrustedIndicators(true);
@@ -41,14 +39,6 @@ __decorate([
     __metadata("design:paramtypes", []),
     __metadata("design:returntype", Promise)
 ], IndicatorsController.prototype, "getIndicators", null);
-__decorate([
-    Public(),
-    Post('indicators/sync'),
-    ApiOperation({ summary: 'Trigger dynamic synchronization from trusted sources (BB, DSE, BBS)' }),
-    __metadata("design:type", Function),
-    __metadata("design:paramtypes", []),
-    __metadata("design:returntype", Promise)
-], IndicatorsController.prototype, "syncIndicators", null);
 __decorate([
     Post('admin/indicators/sync'),
     ApiBearerAuth(),
@@ -68,7 +58,7 @@ __decorate([
     __param(0, Param('slug')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdateIndicatorDto]),
     __metadata("design:returntype", Promise)
 ], IndicatorsController.prototype, "updateIndicator", null);
 IndicatorsController = __decorate([

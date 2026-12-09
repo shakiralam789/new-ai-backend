@@ -16,7 +16,7 @@ import {
   RequestForgotPasswordOtpDto,
   ResetPasswordWithOtpDto,
 } from './dto/index.js';
-import { Public } from '../common/decorators/index.js';
+import { Public, RateLimit } from '../common/decorators/index.js';
 import { CurrentUser } from '../common/decorators/index.js';
 
 @ApiTags('Authentication')
@@ -25,6 +25,7 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
+  @RateLimit(5, 10)
   @Post('register')
   @ApiOperation({ summary: 'Register a new user directly' })
   async register(@Body() dto: RegisterDto) {
@@ -32,6 +33,7 @@ export class AuthController {
   }
 
   @Public()
+  @RateLimit(3, 10)
   @Post('signup/request-otp')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Step 1: Request 6-digit OTP for new user signup' })
@@ -40,6 +42,7 @@ export class AuthController {
   }
 
   @Public()
+  @RateLimit(10, 10)
   @Post('signup/verify-otp')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Step 2: Verify OTP and finalize user signup' })
@@ -48,6 +51,7 @@ export class AuthController {
   }
 
   @Public()
+  @RateLimit(3, 10)
   @Post('forgot-password/request-otp')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Step 1: Request password reset OTP via email' })
@@ -56,6 +60,7 @@ export class AuthController {
   }
 
   @Public()
+  @RateLimit(10, 10)
   @Post('forgot-password/reset')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Step 2: Reset password with OTP' })
@@ -64,6 +69,7 @@ export class AuthController {
   }
 
   @Public()
+  @RateLimit(10)
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Login with email and password' })

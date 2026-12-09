@@ -27,7 +27,6 @@ export declare class AiService {
     private initGemini;
     isAvailable(): boolean;
     generateIntelligence(title: string, summary: string, sourceName: string): Promise<IntelligenceDossier | null>;
-    expandFullArticle(title: string, summary: string, sourceName: string, language?: string): Promise<string | null>;
     fallbackTranslate(text: string, targetLang?: 'bn' | 'en'): Promise<string>;
     translateArticleToBangla(article: {
         title: string;

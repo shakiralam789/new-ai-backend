@@ -12,23 +12,19 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { AuthService } from './auth.service.js';
+import { resolveJwtSecret } from './jwt-config.js';
 let JwtStrategy = class JwtStrategy extends PassportStrategy(Strategy) {
     authService;
     constructor(configService, authService) {
         super({
             jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
             ignoreExpiration: false,
-            secretOrKey: configService.get('JWT_SECRET') ||
-                'dev-secret-change-in-production-32chars-min',
+            secretOrKey: resolveJwtSecret(configService),
         });
         this.authService = authService;
     }
     async validate(payload) {
-        const user = await this.authService.validateUser(payload.sub);
-        if (!user) {
-            return null;
-        }
-        return user;
+        return this.authService.validateUser(payload.sub, payload.tv ?? 0);
     }
 };
 JwtStrategy = __decorate([

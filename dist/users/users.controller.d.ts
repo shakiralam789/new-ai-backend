@@ -2,6 +2,7 @@ import { UsersService } from './users.service.js';
 import { PermissionsService } from '../permissions/permissions.service.js';
 import { UserRole } from '@prisma/client';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { UpdatePreferencesDto, UpdateProfileDto, UpdateUserStatusDto, UploadImageDto } from './dto/users.dto.js';
 export declare class UsersController {
     private readonly usersService;
     private readonly permissionsService;
@@ -64,16 +65,7 @@ export declare class UsersController {
             readingEvents: number;
         };
     }>;
-    updateMyProfile(userId: string, body: {
-        name?: string;
-        profession?: string;
-        industry?: string;
-        company?: string;
-        location?: string;
-        bio?: string;
-        avatarUrl?: string | null;
-        coverUrl?: string | null;
-    }): Promise<{
+    updateMyProfile(userId: string, body: UpdateProfileDto): Promise<{
         profession: string | null;
         id: string;
         industry: string | null;
@@ -84,16 +76,14 @@ export declare class UsersController {
         coverUrl: string | null;
         userId: string;
     }>;
-    uploadMyImage(userId: string, body: {
-        dataUrl: string;
-        type: 'avatar' | 'cover';
-    }): Promise<{
+    uploadMyImage(userId: string, body: UploadImageDto): Promise<{
         success: boolean;
         url: string;
         type: "avatar" | "cover";
     }>;
     changePassword(userId: string, body: ChangePasswordDto): Promise<{
         message: string;
+        token: string;
     }>;
     getMyInvitations(userId: string, email: string): Promise<({
         customRole: {
@@ -140,7 +130,7 @@ export declare class UsersController {
         darkMode: boolean;
         userId: string;
     }>;
-    updatePreferences(userId: string, body: Record<string, unknown>): Promise<{
+    updatePreferences(userId: string, body: UpdatePreferencesDto): Promise<{
         id: string;
         preferredLanguage: import("@prisma/client").$Enums.PreferredLanguage;
         analysisDepth: import("@prisma/client").$Enums.AnalysisDepth;
@@ -152,6 +142,18 @@ export declare class UsersController {
         userId: string;
     }>;
     getUserProfile(id: string): Promise<{
+        id: string;
+        name: string | null;
+        createdAt: Date;
+        profile: {
+            profession: string | null;
+            industry: string | null;
+            company: string | null;
+            location: string | null;
+            bio: string | null;
+            avatarUrl: string | null;
+            coverUrl: string | null;
+        } | null;
         interestCategories: {
             id: string;
             slug: string;
@@ -159,55 +161,6 @@ export declare class UsersController {
             nameBn: string;
             icon: string | null;
         }[];
-        name: string | null;
-        email: string;
-        id: string;
-        role: import("@prisma/client").$Enums.UserRole;
-        isActive: boolean;
-        onboardingDone: boolean;
-        createdAt: Date;
-        profile: {
-            profession: string | null;
-            id: string;
-            industry: string | null;
-            company: string | null;
-            location: string | null;
-            bio: string | null;
-            avatarUrl: string | null;
-            coverUrl: string | null;
-            userId: string;
-        } | null;
-        preferences: {
-            id: string;
-            preferredLanguage: import("@prisma/client").$Enums.PreferredLanguage;
-            analysisDepth: import("@prisma/client").$Enums.AnalysisDepth;
-            notificationFrequency: string;
-            geographicCoverage: string[];
-            quietHoursStart: string | null;
-            quietHoursEnd: string | null;
-            darkMode: boolean;
-            userId: string;
-        } | null;
-        interests: ({
-            category: {
-                id: string;
-                slug: string;
-                nameEn: string;
-                nameBn: string;
-                icon: string | null;
-            };
-        } & {
-            id: string;
-            createdAt: Date;
-            userId: string;
-            categoryId: string;
-        })[];
-        _count: {
-            interests: number;
-            feedback: number;
-            savedArticles: number;
-            readingEvents: number;
-        };
     }>;
     getAdminUsers(search?: string, role?: string, limit?: number, offset?: number): Promise<{
         users: {
@@ -348,7 +301,7 @@ export declare class UsersController {
         };
     }>;
     updateRole(id: string, role: UserRole): Promise<void>;
-    updateStatus(id: string, isActive: boolean): Promise<{
+    updateStatus(id: string, body: UpdateUserStatusDto): Promise<{
         name: string | null;
         email: string;
         id: string;

@@ -14,6 +14,12 @@ import { PermissionsService } from '../permissions/permissions.service.js';
 import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 import { UserRole } from '@prisma/client';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import {
+  UpdatePreferencesDto,
+  UpdateProfileDto,
+  UpdateUserStatusDto,
+  UploadImageDto,
+} from './dto/users.dto.js';
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -36,17 +42,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Update current user profile and dossier' })
   async updateMyProfile(
     @CurrentUser('id') userId: string,
-    @Body()
-    body: {
-      name?: string;
-      profession?: string;
-      industry?: string;
-      company?: string;
-      location?: string;
-      bio?: string;
-      avatarUrl?: string | null;
-      coverUrl?: string | null;
-    },
+    @Body() body: UpdateProfileDto,
   ) {
     return this.usersService.updateProfile(userId, body);
   }
@@ -55,11 +51,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Upload avatar or cover image for current user' })
   async uploadMyImage(
     @CurrentUser('id') userId: string,
-    @Body()
-    body: {
-      dataUrl: string;
-      type: 'avatar' | 'cover';
-    },
+    @Body() body: UploadImageDto,
   ) {
     return this.usersService.saveUserImage(userId, body.dataUrl, body.type);
   }
@@ -112,7 +104,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Update user preferences' })
   async updatePreferences(
     @CurrentUser('id') userId: string,
-    @Body() body: Record<string, unknown>,
+    @Body() body: UpdatePreferencesDto,
   ) {
     return this.usersService.updatePreferences(userId, body);
   }
@@ -121,9 +113,9 @@ export class UsersController {
 
   @Public()
   @Get('users/profile/:id')
-  @ApiOperation({ summary: 'Get user profile by ID' })
+  @ApiOperation({ summary: 'Get the public part of a user profile by ID' })
   async getUserProfile(@Param('id') id: string) {
-    return this.usersService.getUserProfile(id);
+    return this.usersService.getPublicProfile(id);
   }
 
   // ─── Super Admin User Management ──────────────────────────────────────────
@@ -168,8 +160,8 @@ export class UsersController {
   @ApiOperation({ summary: 'Superadmin: Toggle active/suspended user status' })
   async updateStatus(
     @Param('id') id: string,
-    @Body('isActive') isActive: boolean,
+    @Body() body: UpdateUserStatusDto,
   ) {
-    return this.usersService.updateUserStatus(id, isActive);
+    return this.usersService.updateUserStatus(id, body.isActive);
   }
 }

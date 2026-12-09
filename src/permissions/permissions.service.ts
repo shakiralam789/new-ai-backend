@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { signUserToken } from '../auth/jwt-config.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MailService } from '../mail/mail.service.js';
 import { UserRole } from '@prisma/client';
@@ -323,8 +324,12 @@ export class PermissionsService {
       });
     }
 
-    const plainPassword = data.password?.trim() || 'RadarTeam2026!';
-    const passwordHash = await bcrypt.hash(plainPassword, 10);
+    // New accounts need an explicit password; there is no shared default.
+    // (The UI onboards new members through direct-create, where they set their own.)
+    if (!data.password?.trim()) {
+      throw new BadRequestException('A password of at least 8 characters is required to create a new team member.');
+    }
+    const passwordHash = await bcrypt.hash(data.password.trim(), 12);
 
     return this.prisma.user.create({
       data: {
@@ -764,7 +769,9 @@ export class PermissionsService {
       include: { user: true, customRole: true },
     });
 
-    if (!inv || inv.status !== 'PENDING') {
+    // Only direct-create invitations set a password, and only once. Without this check
+    // the link could reset an existing user's password, and could be reused for 7 days.
+    if (!inv || inv.status !== 'PENDING' || !inv.needsPasswordSetup) {
       throw new BadRequestException('Invalid or expired invitation.');
     }
 
@@ -780,11 +787,20 @@ export class PermissionsService {
       throw new BadRequestException('Invited user account not found.');
     }
 
+    // Claim the setup step atomically so two concurrent requests can't both set a password.
+    const claimed = await this.prisma.teamInvitation.updateMany({
+      where: { id: inv.id, needsPasswordSetup: true },
+      data: { needsPasswordSetup: false },
+    });
+    if (claimed.count !== 1) {
+      throw new BadRequestException('Invalid or expired invitation.');
+    }
+
     const passwordHash = await bcrypt.hash(password.trim(), 12);
 
-    const updatedUser = await this.prisma.user.update({
+    const { tokenVersion, ...updatedUser } = await this.prisma.user.update({
       where: { id: inv.user.id },
-      data: { passwordHash },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
       select: {
         id: true,
         name: true,
@@ -792,19 +808,11 @@ export class PermissionsService {
         role: true,
         customRoleId: true,
         onboardingDone: true,
+        tokenVersion: true,
       },
     });
 
-    await this.prisma.teamInvitation.update({
-      where: { id: inv.id },
-      data: { needsPasswordSetup: false },
-    });
-
-    const jwtToken = await this.jwtService.signAsync({
-      sub: updatedUser.id,
-      email: updatedUser.email,
-      role: updatedUser.role,
-    });
+    const jwtToken = await signUserToken(this.jwtService, { ...updatedUser, tokenVersion });
 
     return {
       token: jwtToken,

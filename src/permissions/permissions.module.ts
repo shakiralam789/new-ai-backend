@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { PermissionsService } from './permissions.service.js';
 import { PermissionsController } from './permissions.controller.js';
 import { PrismaModule } from '../prisma/prisma.module.js';
+import { jwtModuleOptions } from '../auth/jwt-config.js';
 
 @Module({
   imports: [
@@ -11,12 +12,7 @@ import { PrismaModule } from '../prisma/prisma.module.js';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET') || 'dev-secret-change-in-production-32chars-min',
-        signOptions: {
-          expiresIn: (configService.get<string>('JWT_EXPIRES_IN') || '7d') as any,
-        },
-      }),
+      useFactory: (configService: ConfigService) => jwtModuleOptions(configService),
     }),
   ],
   controllers: [PermissionsController],

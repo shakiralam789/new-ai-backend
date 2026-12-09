@@ -13,7 +13,8 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Get, Post, Patch, Delete, Body, Param, Query, } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { PermissionsService } from './permissions.service.js';
-import { Roles, Public, CurrentUser } from '../common/decorators/index.js';
+import { Roles, Public, CurrentUser, RateLimit } from '../common/decorators/index.js';
+import { AddTeamMemberDto, CreateCustomRoleDto, DirectCreateTeamMemberDto, InviteExistingUserDto, SetInvitationPasswordDto, UpdateCustomRoleDto, UpdateTeamMemberDto, } from './dto/permissions.dto.js';
 let PermissionsController = class PermissionsController {
     permissionsService;
     constructor(permissionsService) {
@@ -93,7 +94,7 @@ __decorate([
     ApiOperation({ summary: 'Superadmin: Create a new custom role' }),
     __param(0, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [CreateCustomRoleDto]),
     __metadata("design:returntype", Promise)
 ], PermissionsController.prototype, "createCustomRole", null);
 __decorate([
@@ -103,7 +104,7 @@ __decorate([
     __param(0, Param('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdateCustomRoleDto]),
     __metadata("design:returntype", Promise)
 ], PermissionsController.prototype, "updateCustomRole", null);
 __decorate([
@@ -129,7 +130,7 @@ __decorate([
     ApiOperation({ summary: 'Superadmin: Add/invite member and assign custom role' }),
     __param(0, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [AddTeamMemberDto]),
     __metadata("design:returntype", Promise)
 ], PermissionsController.prototype, "addTeamMember", null);
 __decorate([
@@ -139,7 +140,7 @@ __decorate([
     __param(0, Param('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdateTeamMemberDto]),
     __metadata("design:returntype", Promise)
 ], PermissionsController.prototype, "updateTeamMember", null);
 __decorate([
@@ -168,7 +169,7 @@ __decorate([
     __param(0, CurrentUser('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, InviteExistingUserDto]),
     __metadata("design:returntype", Promise)
 ], PermissionsController.prototype, "inviteExistingUser", null);
 __decorate([
@@ -178,7 +179,7 @@ __decorate([
     __param(0, CurrentUser('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, DirectCreateTeamMemberDto]),
     __metadata("design:returntype", Promise)
 ], PermissionsController.prototype, "directCreateTeamMember", null);
 __decorate([
@@ -209,6 +210,7 @@ __decorate([
 ], PermissionsController.prototype, "resendInvitation", null);
 __decorate([
     Public(),
+    RateLimit(20),
     Get('invitations/token/:token'),
     ApiOperation({ summary: 'Public: Inspect invitation details for email acceptance link' }),
     __param(0, Param('token')),
@@ -218,12 +220,13 @@ __decorate([
 ], PermissionsController.prototype, "getInvitationByToken", null);
 __decorate([
     Public(),
+    RateLimit(5, 10),
     Post('invitations/token/:token/set-password'),
     ApiOperation({ summary: 'Public: Set password for direct team onboarding' }),
     __param(0, Param('token')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, SetInvitationPasswordDto]),
     __metadata("design:returntype", Promise)
 ], PermissionsController.prototype, "setPasswordForInvitation", null);
 PermissionsController = __decorate([

@@ -1,8 +1,9 @@
 import { ArticlesService } from './articles.service.js';
+import { ArticleFeedbackDto, ChatWithArticleDto, RecordReadDto, TranslateArticleDto } from './dto/articles.dto.js';
 export declare class ArticlesController {
     private readonly articlesService;
     constructor(articlesService: ArticlesService);
-    findAll(page?: string, limit?: string, status?: string, topic?: string, sourceId?: string, search?: string, lang?: string, date?: string): Promise<{
+    findAll(page?: string, limit?: string, topic?: string, sourceId?: string, search?: string, lang?: string, date?: string): Promise<{
         data: any[];
         meta: {
             total: number;
@@ -58,9 +59,9 @@ export declare class ArticlesController {
             evidence: {
                 id: string;
                 evidence: string;
+                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
-                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
@@ -114,7 +115,7 @@ export declare class ArticlesController {
         duplicateOfId: string | null;
         processingError: string | null;
     }>;
-    translateArticle(id: string, targetLang?: string, userId?: string): Promise<{
+    translateArticle(id: string, body: TranslateArticleDto, userId?: string): Promise<{
         titleBn: string;
         summaryBn: string | null;
         contentBn: any;
@@ -212,18 +213,14 @@ export declare class ArticlesController {
     unsave(userId: string, articleId: string): Promise<{
         message: string;
     }>;
-    feedback(userId: string, articleId: string, body: {
-        type: string;
-    }): Promise<{
+    feedback(userId: string, articleId: string, body: ArticleFeedbackDto): Promise<{
         id: string;
         createdAt: Date;
         type: import("@prisma/client").$Enums.FeedbackType;
         userId: string;
         articleId: string;
     }>;
-    recordRead(userId: string, articleId: string, body: {
-        durationSecs?: number;
-    }): Promise<{
+    recordRead(userId: string, articleId: string, body: RecordReadDto): Promise<{
         id: string;
         createdAt: Date;
         userId: string;
@@ -234,10 +231,7 @@ export declare class ArticlesController {
         questions: any;
         suggestedInquiries: any;
     }>;
-    chatWithArticle(id: string, message: string, history?: Array<{
-        role: 'user' | 'assistant';
-        content: string;
-    }>, lang?: string, userId?: string): Promise<{
+    chatWithArticle(id: string, body: ChatWithArticleDto, userId?: string): Promise<{
         reply: string;
     }>;
 }

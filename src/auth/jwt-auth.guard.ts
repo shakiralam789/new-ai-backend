@@ -1,15 +1,15 @@
 import { Injectable, ExecutionContext } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { Reflector } from '@nestjs/core';
-import { ConfigService } from '@nestjs/config';
-import jwt from 'jsonwebtoken';
+import { JwtService } from '@nestjs/jwt';
+import type { JwtPayload } from './jwt-config.js';
 import { IS_PUBLIC_KEY } from '../common/decorators/public.decorator.js';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
   constructor(
     private reflector: Reflector,
-    private configService: ConfigService,
+    private jwtService: JwtService,
   ) {
     super();
   }
@@ -27,10 +27,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.substring(7);
         try {
-          const secret =
-            this.configService.get<string>('JWT_SECRET') ||
-            'dev-secret-change-in-production-32chars-min';
-          const payload = jwt.verify(token, secret) as any;
+          const payload = this.jwtService.verify<JwtPayload>(token);
           if (payload && payload.sub) {
             req.user = { id: payload.sub, email: payload.email, role: payload.role };
           }

@@ -186,94 +186,6 @@ Strictly output raw JSON matching this schema.`;
             },
         });
     }
-    async expandFullArticle(title, summary, sourceName, language = 'en') {
-        if (!this.genAI)
-            return null;
-        const isBangla = language === 'bn' || /[\u0980-\u09FF]/.test(title);
-        const targetLang = isBangla ? 'Bengali (বাংলা)' : 'English';
-        const cacheKey = this.cache.generateKey('article-expansion', {
-            targetLang: isBangla ? 'bn' : 'en',
-            version: 'v2',
-            sourceContent: { title, summary, sourceName },
-        });
-        return this.cache.getOrSet(cacheKey, async () => {
-            const prompt = `You are a professional senior news journalist reporting for an authoritative media outlet.
-We received an incoming news dispatch that currently has only a brief headline and summary teaser:
-Headline: "${title}"
-Source: "${sourceName}"
-Lead / Teaser: "${summary}"
-
-Objective:
-Write the complete, comprehensive, multi-paragraph journalistic news article in ${targetLang}.
-
-Requirements:
-1. Provide a full journalistic story composed of 4 to 6 detailed paragraphs:
-   - Paragraph 1: Lead paragraph detailing who, what, when, where, and the primary breakthrough or event.
-   - Paragraph 2: Comprehensive breakdown of the performance, scores, statistics, key moments, or factual specifics.
-   - Paragraph 3: Historical or institutional context, past records, tournament context, or background precedents.
-   - Paragraph 4: Key reactions, quotes/perspectives of witnesses, coaches, participants, or sector analysts.
-   - Paragraph 5: Future trajectory, upcoming schedule, or broader significance for the sport/industry.
-2. The entire article MUST be written completely and fluently in ${targetLang}.
-3. Separate each paragraph strictly with two newlines (\\n\\n).
-4. Do NOT use markdown symbols, bold text, bullet points, asterisks, or headings (no #, no **). Write solely pure, well-crafted journalistic news prose.`;
-            const promptLength = prompt.length;
-            for (const modelName of this.candidateModels) {
-                try {
-                    const model = this.genAI.getGenerativeModel({
-                        model: modelName,
-                        generationConfig: {
-                            temperature: 0.35,
-                            maxOutputTokens: 2500,
-                        },
-                    });
-                    const result = await model.generateContent(prompt);
-                    const text = result.response.text();
-                    if (text && text.trim().length > 250) {
-                        this.logger.log(`✅ [AI Engine] Successfully generated full news article body (${text.length} chars) using ${modelName} for "${title.slice(0, 45)}..."`);
-                        return text.trim();
-                    }
-                }
-                catch (err) {
-                    this.logger.warn(`AI model ${modelName} error during article expansion: ${err.message}. Trying next candidate...`);
-                }
-            }
-            return null;
-        }, {
-            ttlSeconds: 86400 * 30,
-            onHit: (latencyMs) => {
-                this.usage.recordRequest({
-                    model: 'gemini-3.1-flash-lite',
-                    operation: 'article-expansion',
-                    callingModule: 'ai.service',
-                    status: 'SUCCESS',
-                    inputTokens: 0,
-                    outputTokens: 0,
-                    totalTokens: 0,
-                    responseTimeMs: latencyMs,
-                    cacheStatus: 'HIT',
-                    actualApiCalled: false,
-                    metadata: { title: title.slice(0, 60) },
-                });
-            },
-            onMiss: (aiDurationMs, res) => {
-                const inputTokens = Math.ceil(prompt.length / 4);
-                const outputTokens = Math.ceil(((res?.length || 1000)) / 4);
-                this.usage.recordRequest({
-                    model: 'gemini-3.1-flash-lite',
-                    operation: 'article-expansion',
-                    callingModule: 'ai.service',
-                    status: 'SUCCESS',
-                    inputTokens,
-                    outputTokens,
-                    totalTokens: inputTokens + outputTokens,
-                    responseTimeMs: aiDurationMs,
-                    cacheStatus: 'MISS',
-                    actualApiCalled: true,
-                    metadata: { title: title.slice(0, 60) },
-                });
-            },
-        });
-    }
     async fallbackTranslate(text, targetLang = 'bn') {
         if (!text || !text.trim())
             return '';
@@ -959,6 +871,9 @@ Strictly output a valid JSON object matching this schema:
                 },
             })
             : null;
+        const fallbackReply = isBn
+            ? 'দুঃখিত, এআই এই মুহূর্তে উত্তর দিতে পারছে না। অনুগ্রহ করে আবার চেষ্টা করুন।'
+            : 'Sorry, unable to generate a response at this moment. Please try again.';
         const executeChat = async () => {
             const professionContext = userProfession
                 ? `\nReader Profile Context: The reader is a "${userProfession}". When they inquire about operational impact, career takeaways, or future outlook, tailor your strategic analysis to how this development specifically affects their professional domain, regulatory environment, and industry peers.`
@@ -1022,9 +937,7 @@ Guidelines:
                     this.logger.warn(`AI model ${modelName} error during chat: ${err.message}. Trying next...`);
                 }
             }
-            return isBn
-                ? 'দুঃখিত, এআই এই মুহূর্তে উত্তর দিতে পারছে না। অনুগ্রহ করে আবার চেষ্টা করুন।'
-                : 'Sorry, unable to generate a response at this moment. Please try again.';
+            return null;
         };
         if (cacheKey) {
             const cached = await this.cache.getOrSet(cacheKey, executeChat, {
@@ -1046,9 +959,9 @@ Guidelines:
                     });
                 },
             });
-            return cached || (await executeChat());
+            return cached ?? fallbackReply;
         }
-        return executeChat();
+        return (await executeChat()) ?? fallbackReply;
     }
 };
 AiService = AiService_1 = __decorate([

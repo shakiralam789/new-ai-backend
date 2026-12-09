@@ -1,11 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { Strategy } from 'passport-jwt';
 import { AuthService } from './auth.service.js';
-interface JwtPayload {
-    sub: string;
-    email: string;
-    role: string;
-}
+import { JwtPayload } from './jwt-config.js';
 declare const JwtStrategy_base: new (...args: [opt: import("passport-jwt").StrategyOptionsWithRequest] | [opt: import("passport-jwt").StrategyOptionsWithoutRequest]) => Strategy & {
     validate(...args: any[]): unknown;
 };

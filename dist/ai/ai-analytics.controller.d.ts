@@ -1,4 +1,5 @@
 import { AiAnalyticsService } from './ai-analytics.service.js';
+import { UpdateAiAlertsDto, UpdateAiPricingDto } from './dto/ai-analytics.dto.js';
 export declare class AiAnalyticsController {
     private readonly analyticsService;
     constructor(analyticsService: AiAnalyticsService);
@@ -99,13 +100,7 @@ export declare class AiAnalyticsController {
         currentSpendTodayUsd: number;
         dailyThresholdExceeded: boolean;
     }>;
-    updateAlerts(body: {
-        dailySpendLimitUsd?: number;
-        monthlySpendLimitUsd?: number;
-        minCacheHitRatePct?: number;
-        errorRateThresholdPct?: number;
-        alertsEnabled?: boolean;
-    }): Promise<{
+    updateAlerts(body: UpdateAiAlertsDto): Promise<{
         id: string;
         updatedAt: Date;
         dailySpendLimitUsd: number;
@@ -125,10 +120,7 @@ export declare class AiAnalyticsController {
         inputPricePerM: number;
         outputPricePerM: number;
     }[]>;
-    updatePricing(id: string, body: {
-        inputPricePerM: number;
-        outputPricePerM: number;
-    }): Promise<{
+    updatePricing(id: string, body: UpdateAiPricingDto): Promise<{
         id: string;
         isActive: boolean;
         createdAt: Date;

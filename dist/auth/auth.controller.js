@@ -14,7 +14,7 @@ import { Controller, Post, Get, Body, HttpCode, HttpStatus, } from '@nestjs/comm
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AuthService } from './auth.service.js';
 import { RegisterDto, LoginDto, RequestSignupOtpDto, VerifySignupOtpDto, RequestForgotPasswordOtpDto, ResetPasswordWithOtpDto, } from './dto/index.js';
-import { Public } from '../common/decorators/index.js';
+import { Public, RateLimit } from '../common/decorators/index.js';
 import { CurrentUser } from '../common/decorators/index.js';
 let AuthController = class AuthController {
     authService;
@@ -48,6 +48,7 @@ let AuthController = class AuthController {
 };
 __decorate([
     Public(),
+    RateLimit(5, 10),
     Post('register'),
     ApiOperation({ summary: 'Register a new user directly' }),
     __param(0, Body()),
@@ -57,6 +58,7 @@ __decorate([
 ], AuthController.prototype, "register", null);
 __decorate([
     Public(),
+    RateLimit(3, 10),
     Post('signup/request-otp'),
     HttpCode(HttpStatus.OK),
     ApiOperation({ summary: 'Step 1: Request 6-digit OTP for new user signup' }),
@@ -67,6 +69,7 @@ __decorate([
 ], AuthController.prototype, "requestSignupOtp", null);
 __decorate([
     Public(),
+    RateLimit(10, 10),
     Post('signup/verify-otp'),
     HttpCode(HttpStatus.OK),
     ApiOperation({ summary: 'Step 2: Verify OTP and finalize user signup' }),
@@ -77,6 +80,7 @@ __decorate([
 ], AuthController.prototype, "verifySignupOtp", null);
 __decorate([
     Public(),
+    RateLimit(3, 10),
     Post('forgot-password/request-otp'),
     HttpCode(HttpStatus.OK),
     ApiOperation({ summary: 'Step 1: Request password reset OTP via email' }),
@@ -87,6 +91,7 @@ __decorate([
 ], AuthController.prototype, "requestForgotPasswordOtp", null);
 __decorate([
     Public(),
+    RateLimit(10, 10),
     Post('forgot-password/reset'),
     HttpCode(HttpStatus.OK),
     ApiOperation({ summary: 'Step 2: Reset password with OTP' }),
@@ -97,6 +102,7 @@ __decorate([
 ], AuthController.prototype, "resetPasswordWithOtp", null);
 __decorate([
     Public(),
+    RateLimit(10),
     Post('login'),
     HttpCode(HttpStatus.OK),
     ApiOperation({ summary: 'Login with email and password' }),

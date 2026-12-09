@@ -17,6 +17,7 @@ import { PermissionsService } from '../permissions/permissions.service.js';
 import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
 import { UserRole } from '@prisma/client';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
+import { UpdatePreferencesDto, UpdateProfileDto, UpdateUserStatusDto, UploadImageDto, } from './dto/users.dto.js';
 let UsersController = class UsersController {
     usersService;
     permissionsService;
@@ -52,7 +53,7 @@ let UsersController = class UsersController {
         return this.usersService.updatePreferences(userId, body);
     }
     async getUserProfile(id) {
-        return this.usersService.getUserProfile(id);
+        return this.usersService.getPublicProfile(id);
     }
     async getAdminUsers(search, role, limit, offset) {
         return this.usersService.findAllUsers({ search, role, limit, offset });
@@ -63,8 +64,8 @@ let UsersController = class UsersController {
     async updateRole(id, role) {
         throw new BadRequestException('Direct role assignment on general readers is disabled. Administrative roles must be assigned via Team Invitations or Direct Create in /admin/team.');
     }
-    async updateStatus(id, isActive) {
-        return this.usersService.updateUserStatus(id, isActive);
+    async updateStatus(id, body) {
+        return this.usersService.updateUserStatus(id, body.isActive);
     }
 };
 __decorate([
@@ -81,7 +82,7 @@ __decorate([
     __param(0, CurrentUser('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdateProfileDto]),
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "updateMyProfile", null);
 __decorate([
@@ -90,7 +91,7 @@ __decorate([
     __param(0, CurrentUser('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UploadImageDto]),
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "uploadMyImage", null);
 __decorate([
@@ -143,13 +144,13 @@ __decorate([
     __param(0, CurrentUser('id')),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Object]),
+    __metadata("design:paramtypes", [String, UpdatePreferencesDto]),
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "updatePreferences", null);
 __decorate([
     Public(),
     Get('users/profile/:id'),
-    ApiOperation({ summary: 'Get user profile by ID' }),
+    ApiOperation({ summary: 'Get the public part of a user profile by ID' }),
     __param(0, Param('id')),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", [String]),
@@ -195,9 +196,9 @@ __decorate([
     RequirePermissions('manage_users'),
     ApiOperation({ summary: 'Superadmin: Toggle active/suspended user status' }),
     __param(0, Param('id')),
-    __param(1, Body('isActive')),
+    __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, Boolean]),
+    __metadata("design:paramtypes", [String, UpdateUserStatusDto]),
     __metadata("design:returntype", Promise)
 ], UsersController.prototype, "updateStatus", null);
 UsersController = __decorate([

@@ -14,6 +14,11 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { InterestsService } from './interests.service.js';
 import { IngestionService } from '../ingestion/ingestion.service.js';
 import { CurrentUser, Public, Roles, RequirePermissions } from '../common/decorators/index.js';
+import {
+  CreateInterestCategoryDto,
+  SetUserInterestsDto,
+  UpdateInterestCategoryDto,
+} from './dto/interests.dto.js';
 
 @ApiTags('Interests')
 @Controller('api/v1')
@@ -47,18 +52,7 @@ export class InterestsController {
   @RequirePermissions('manage_interests')
   @ApiOperation({ summary: 'Admin: Create new interest category' })
   async createCategory(
-    @Body()
-    body: {
-      nameEn: string;
-      nameBn?: string;
-      slug?: string;
-      icon?: string;
-      description?: string;
-      keywords?: string[];
-      negativeKeywords?: string[];
-      sortOrder?: number;
-      isActive?: boolean;
-    },
+    @Body() body: CreateInterestCategoryDto,
   ) {
     const res = await this.interestsService.createCategory(body);
     this.ingestionService.clearRulesCache();
@@ -68,21 +62,11 @@ export class InterestsController {
   @Patch('admin/interests/:id')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_interests')
   @ApiOperation({ summary: 'Admin: Update existing interest category' })
   async updateCategory(
     @Param('id') id: string,
-    @Body()
-    body: {
-      nameEn?: string;
-      nameBn?: string;
-      slug?: string;
-      icon?: string;
-      description?: string;
-      keywords?: string[];
-      negativeKeywords?: string[];
-      sortOrder?: number;
-      isActive?: boolean;
-    },
+    @Body() body: UpdateInterestCategoryDto,
   ) {
     const res = await this.interestsService.updateCategory(id, body);
     this.ingestionService.clearRulesCache();
@@ -92,6 +76,7 @@ export class InterestsController {
   @Delete('admin/interests/:id')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_interests')
   @ApiOperation({ summary: 'Admin: Delete interest category' })
   async deleteCategory(@Param('id') id: string) {
     const res = await this.interestsService.deleteCategory(id);
@@ -102,6 +87,7 @@ export class InterestsController {
   @Post('admin/interests/reclassify')
   @ApiBearerAuth()
   @Roles('ADMIN')
+  @RequirePermissions('manage_interests')
   @ApiOperation({ summary: 'Admin: Reclassify recent articles using dynamic rules' })
   async reclassifyArticles() {
     return this.ingestionService.reclassifyArticles(300);
@@ -121,7 +107,7 @@ export class InterestsController {
   @ApiOperation({ summary: 'Set user interests (replaces all)' })
   async setMyInterests(
     @CurrentUser('id') userId: string,
-    @Body() body: { categoryIds: string[] },
+    @Body() body: SetUserInterestsDto,
   ) {
     return this.interestsService.setUserInterests(userId, body.categoryIds);
   }

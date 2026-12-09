@@ -11,9 +11,9 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
 import { Controller, Get, Post, Delete, Param } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { AiCacheService } from './ai-cache.service.js';
-import { Public } from '../common/decorators/public.decorator.js';
+import { Roles, RequirePermissions } from '../common/decorators/index.js';
 let AiCacheController = class AiCacheController {
     cacheService;
     constructor(cacheService) {
@@ -32,7 +32,6 @@ let AiCacheController = class AiCacheController {
     }
 };
 __decorate([
-    Public(),
     Get('metrics'),
     ApiOperation({ summary: 'Get AI caching metrics, hit rates, and estimated cost savings' }),
     ApiResponse({ status: 200, description: 'AI cache metrics retrieved successfully' }),
@@ -41,7 +40,6 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], AiCacheController.prototype, "getMetrics", null);
 __decorate([
-    Public(),
     Delete('tags/:tag'),
     ApiOperation({ summary: 'Invalidate cached AI results for a specific tag' }),
     __param(0, Param('tag')),
@@ -50,7 +48,6 @@ __decorate([
     __metadata("design:returntype", Promise)
 ], AiCacheController.prototype, "invalidateTag", null);
 __decorate([
-    Public(),
     Post('reset-metrics'),
     ApiOperation({ summary: 'Reset AI cache metrics counters' }),
     __metadata("design:type", Function),
@@ -59,6 +56,9 @@ __decorate([
 ], AiCacheController.prototype, "resetMetrics", null);
 AiCacheController = __decorate([
     ApiTags('AI Caching & Analytics'),
+    ApiBearerAuth(),
+    Roles('ADMIN'),
+    RequirePermissions('manage_ai'),
     Controller('api/v1/ai/cache'),
     __metadata("design:paramtypes", [AiCacheService])
 ], AiCacheController);

@@ -13,6 +13,7 @@ export declare class AuthService implements OnModuleInit {
     constructor(prisma: PrismaService, jwtService: JwtService, mailService: MailService, configService: ConfigService);
     onModuleInit(): Promise<void>;
     ensureSuperadmin(): Promise<void>;
+    private superadminPasswordProblem;
     register(dto: RegisterDto): Promise<{
         user: {
             name: string | null;
@@ -47,6 +48,7 @@ export declare class AuthService implements OnModuleInit {
     resetPasswordWithOtp(dto: ResetPasswordWithOtpDto): Promise<{
         message: string;
     }>;
+    private consumeOtp;
     login(dto: LoginDto): Promise<{
         user: {
             id: string;
@@ -140,7 +142,7 @@ export declare class AuthService implements OnModuleInit {
             userId: string;
         } | null;
     }>;
-    validateUser(userId: string): Promise<{
+    validateUser(userId: string, tokenVersion: number): Promise<{
         customRole: {
             name: string;
             id: string;
@@ -153,5 +155,10 @@ export declare class AuthService implements OnModuleInit {
         customRoleId: string | null;
         isActive: boolean;
     } | null>;
-    private generateToken;
+    generateToken(user: {
+        id: string;
+        email: string;
+        role: string;
+        tokenVersion: number;
+    }): Promise<string>;
 }

@@ -4,6 +4,7 @@ import { AiAnalyticsService } from './ai-analytics.service.js';
 import type { AdminAnalyticsFilter } from './ai-analytics.service.js';
 import { Roles } from '../common/decorators/roles.decorator.js';
 import { RequirePermissions } from '../common/decorators/permissions.decorator.js';
+import { UpdateAiAlertsDto, UpdateAiPricingDto } from './dto/ai-analytics.dto.js';
 
 @ApiTags('Admin AI Usage & Cost Analytics')
 @ApiBearerAuth()
@@ -52,14 +53,7 @@ export class AiAnalyticsController {
   @Patch('alerts')
   @ApiOperation({ summary: 'Update AI budget and alert thresholds' })
   async updateAlerts(
-    @Body()
-    body: {
-      dailySpendLimitUsd?: number;
-      monthlySpendLimitUsd?: number;
-      minCacheHitRatePct?: number;
-      errorRateThresholdPct?: number;
-      alertsEnabled?: boolean;
-    },
+    @Body() body: UpdateAiAlertsDto,
   ) {
     return this.analyticsService.updateAlerts(body);
   }
@@ -74,7 +68,7 @@ export class AiAnalyticsController {
   @ApiOperation({ summary: 'Update model pricing per million tokens' })
   async updatePricing(
     @Param('id') id: string,
-    @Body() body: { inputPricePerM: number; outputPricePerM: number },
+    @Body() body: UpdateAiPricingDto,
   ) {
     return this.analyticsService.updatePricing(id, body.inputPricePerM, body.outputPricePerM);
   }

@@ -1,5 +1,6 @@
 import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SourceCategory } from '@prisma/client';
 import { DEFAULT_NEWS_SOURCES } from './default-sources.js';
 
 @Injectable()
@@ -88,11 +89,33 @@ export class SourcesService implements OnModuleInit {
     });
   }
 
-  async update(id: string, data: Record<string, unknown>) {
+  async update(
+    id: string,
+    data: {
+      name?: string;
+      domain?: string;
+      feedUrl?: string;
+      category?: SourceCategory;
+      language?: string;
+      reliabilityRating?: number;
+      fetchIntervalMins?: number;
+      isEnabled?: boolean;
+    },
+  ) {
     await this.findById(id);
+    const { name, domain, feedUrl, category, language, reliabilityRating, fetchIntervalMins, isEnabled } = data;
     return this.prisma.newsSource.update({
       where: { id },
-      data,
+      data: {
+        name: name?.trim(),
+        domain: domain?.trim(),
+        feedUrl: feedUrl?.trim(),
+        category,
+        language,
+        reliabilityRating,
+        fetchIntervalMins,
+        isEnabled,
+      },
     });
   }
 

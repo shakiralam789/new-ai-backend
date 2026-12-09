@@ -1,15 +1,16 @@
 import { OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { AiService } from '../ai/ai.service.js';
+import { AiService, IntelligenceDossier } from '../ai/ai.service.js';
 export declare class IngestionService implements OnModuleInit {
     private readonly prisma;
     private readonly aiService;
     private readonly logger;
+    private isIngesting;
     private parser;
     constructor(prisma: PrismaService, aiService: AiService);
     onModuleInit(): Promise<void>;
     private cleanHtml;
-    private generateIntelligenceDossier;
+    private toAnalysisData;
     private dynamicTopicRules;
     private lastRulesFetch;
     clearRulesCache(): void;
@@ -40,19 +41,13 @@ export declare class IngestionService implements OnModuleInit {
         sourcesChecked: number;
         newArticlesIngested: number;
         totalArticles: number;
+        alreadyRunning?: boolean;
     }>;
+    private runIngestion;
     reanalyzeArticleWithAi(articleId: string): Promise<{
         success: boolean;
         articleId: string;
-        modelVersion: any;
-        dossier: {
-            whatHappened: string;
-            whyItHappened: string;
-            bdImplications: string;
-            careerBusinessImpact: string;
-            whatHappensNext: string;
-            indicatorsToWatch: string[];
-            confidenceLevel: string;
-        };
+        modelVersion: string | undefined;
+        dossier: IntelligenceDossier;
     }>;
 }

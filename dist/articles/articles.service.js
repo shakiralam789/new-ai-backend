@@ -12,7 +12,8 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
-import { execSync } from 'child_process';
+import { fetchPageHtml } from '../common/http/fetch-page.js';
+const PRIORITY_WINDOW_HOURS = 72;
 let ArticlesService = ArticlesService_1 = class ArticlesService {
     prisma;
     aiService;
@@ -45,8 +46,10 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
     }
     async getDateFilter(dateStr) {
         if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-            const start = new Date(`${dateStr}T00:00:00.000Z`);
-            const end = new Date(`${dateStr}T23:59:59.999Z`);
+            const start = new Date(`${dateStr}T00:00:00.000+06:00`);
+            const end = new Date(`${dateStr}T23:59:59.999+06:00`);
+            if (isNaN(start.getTime()))
+                return null;
             return { gte: start, lte: end, dateStr };
         }
         return null;
@@ -351,26 +354,47 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         if (dateFilter) {
             where.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
         }
-        if (userInterestSlugs.length > 0) {
-            where.OR = [
-                { topics: { some: { topic: { in: userInterestSlugs } } } },
-                { nationalScore: { gte: 65 } },
-            ];
+        const include = {
+            source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+            topics: { select: { topic: true, confidence: true } },
+            analyses: true,
+        };
+        const orderBy = { publishedAt: 'desc' };
+        let articles;
+        let total;
+        if (userInterestSlugs.length === 0) {
+            [articles, total] = await Promise.all([
+                this.prisma.article.findMany({ where, skip, take: limit, orderBy, include }),
+                this.prisma.article.count({ where }),
+            ]);
         }
-        const [articles, total] = await Promise.all([
-            this.prisma.article.findMany({
-                where,
-                skip,
-                take: limit,
-                orderBy: { publishedAt: 'desc' },
-                include: {
-                    source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
-                    topics: { select: { topic: true, confidence: true } },
-                    analyses: true,
-                },
-            }),
-            this.prisma.article.count({ where }),
-        ]);
+        else {
+            const priority = {
+                topics: { some: { topic: { in: userInterestSlugs } } },
+                ...(dateFilter ? {} : { publishedAt: { gte: new Date(Date.now() - PRIORITY_WINDOW_HOURS * 3600_000) } }),
+            };
+            const priorityWhere = { AND: [where, priority] };
+            const restWhere = { AND: [where, { NOT: priority }] };
+            const [priorityTotal, restTotal] = await Promise.all([
+                this.prisma.article.count({ where: priorityWhere }),
+                this.prisma.article.count({ where: restWhere }),
+            ]);
+            total = priorityTotal + restTotal;
+            const priorityPage = skip < priorityTotal
+                ? await this.prisma.article.findMany({ where: priorityWhere, skip, take: limit, orderBy, include })
+                : [];
+            const remaining = limit - priorityPage.length;
+            const restPage = remaining > 0
+                ? await this.prisma.article.findMany({
+                    where: restWhere,
+                    skip: Math.max(0, skip - priorityTotal),
+                    take: remaining,
+                    orderBy,
+                    include,
+                })
+                : [];
+            articles = [...priorityPage, ...restPage];
+        }
         const enriched = articles.map((art) => {
             const matched = art.topics
                 ? art.topics.filter((t) => userInterestSlugs.includes(t.topic)).map((t) => t.topic)
@@ -450,31 +474,7 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         if (!canonicalUrl || (!canonicalUrl.startsWith('http://') && !canonicalUrl.startsWith('https://'))) {
             return null;
         }
-        let pageHtml = null;
-        try {
-            const res = await fetch(canonicalUrl, {
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-                    'Accept-Language': 'en-US,en;q=0.5',
-                },
-                signal: AbortSignal.timeout(4000),
-            });
-            if (res.ok) {
-                pageHtml = await res.text();
-            }
-        }
-        catch {
-        }
-        if (!pageHtml) {
-            try {
-                const safeUrl = canonicalUrl.replace(/"/g, '\\"');
-                const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
-                pageHtml = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
-            }
-            catch {
-            }
-        }
+        const pageHtml = await fetchPageHtml(canonicalUrl, { timeoutMs: 4000 });
         if (pageHtml) {
             const ogMatch = pageHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
                 pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
@@ -711,7 +711,6 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         }, { ttlSeconds: 86400 * 30 });
     }
     async enrichArticleContent(article) {
-        const sourceName = article.source?.name || 'News Wire';
         if (article.canonicalUrl) {
             const scraped = await this.scrapeWebArticle(article.canonicalUrl);
             if (scraped && scraped.length >= 350) {
@@ -719,49 +718,14 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                 return scraped;
             }
         }
-        if (this.aiService.isAvailable()) {
-            try {
-                const expanded = await this.aiService.expandFullArticle(article.title, article.summary || article.content || article.title, sourceName, article.language || 'en');
-                if (expanded && expanded.length >= 300) {
-                    return expanded;
-                }
-            }
-            catch (err) {
-                this.logger.warn(`AI article content expansion failed: ${err.message}`);
-            }
-        }
         return null;
     }
     async scrapeWebArticle(url) {
         try {
-            let html = null;
-            try {
-                const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), 5000);
-                const res = await fetch(url, {
-                    signal: controller.signal,
-                    headers: {
-                        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-                        'Accept-Language': 'en-US,en;q=0.9,bn;q=0.8',
-                    },
-                });
-                clearTimeout(timeout);
-                if (res.ok) {
-                    html = await res.text();
-                }
-            }
-            catch {
-            }
-            if (!html || html.includes('Cloudflare') || html.includes('Attention Required')) {
-                try {
-                    const safeUrl = url.replace(/"/g, '\\"');
-                    const cmd = `curl -s -L --max-time 6 --http1.1 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" -H "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" -H "Accept-Language: en-US,en;q=0.5" "${safeUrl}"`;
-                    html = execSync(cmd, { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024 });
-                }
-                catch {
-                }
-            }
+            let html = await fetchPageHtml(url, {
+                timeoutMs: 5000,
+                isBlocked: (page) => page.includes('Cloudflare') || page.includes('Attention Required'),
+            });
             if (!html)
                 return null;
             html = html
@@ -830,8 +794,13 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         }
         return true;
     }
+    async assertArticleExists(articleId) {
+        const exists = await this.prisma.article.findUnique({ where: { id: articleId }, select: { id: true } });
+        if (!exists)
+            throw new NotFoundException('Article not found');
+    }
     async saveArticle(userId, articleId) {
-        await this.findById(articleId);
+        await this.assertArticleExists(articleId);
         return this.prisma.savedArticle.upsert({
             where: { userId_articleId: { userId, articleId } },
             create: { userId, articleId },
@@ -939,7 +908,7 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         return articles;
     }
     async addFeedback(userId, articleId, rawType) {
-        await this.findById(articleId);
+        await this.assertArticleExists(articleId);
         const mappedType = (rawType === 'helpful' || rawType === 'RELEVANT' || rawType === 'MORE_LIKE_THIS')
             ? 'RELEVANT'
             : 'IRRELEVANT';
@@ -950,6 +919,7 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         });
     }
     async recordReading(userId, articleId, durationSecs) {
+        await this.assertArticleExists(articleId);
         return this.prisma.readingEvent.create({
             data: { userId, articleId, durationSecs },
         });
@@ -1025,21 +995,21 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
             ? [
                 {
                     question: `এই ঘটনাটি কেন বাংলাদেশের বর্তমান প্রেক্ষাপটে অত্যন্ত তাৎপর্যপূর্ণ?`,
-                    answer: firstAnalysis?.bdImplications || article.summary || 'এটি সংশ্লিষ্ট খাতের নীতি নির্ধারণ ও বাজার স্থিতিশীলতায় ভূমিকা রাখবে।',
+                    answer: firstAnalysis?.bdImplications || '',
                 },
                 {
                     question: `সামনের দিনগুলোতে এই পরিস্থিতির সম্ভাব্য প্রভাব ও কী লক্ষ্য রাখা উচিত?`,
-                    answer: firstAnalysis?.secondOrderEffects?.[0] || 'আসন্ন মাসগুলোতে সংশ্লিষ্ট কর্তৃপক্ষের আনুষ্ঠানিক নির্দেশনা এবং বাজার প্রতিক্রিয়ার ওপর নজর রাখা প্রয়োজন।',
+                    answer: firstAnalysis?.secondOrderEffects?.[0] || '',
                 },
             ]
             : [
                 {
                     question: `What is the core significance of this development in the current context?`,
-                    answer: firstAnalysis?.bdImplications || article.summary || 'This directly affects policy stability and sector-specific operational certainty.',
+                    answer: firstAnalysis?.bdImplications || '',
                 },
                 {
                     question: `What are the forward-looking ramifications and what should stakeholders monitor next?`,
-                    answer: firstAnalysis?.secondOrderEffects?.[0] || 'Stakeholders should monitor upcoming administrative notices and market response in the coming weeks.',
+                    answer: firstAnalysis?.secondOrderEffects?.[0] || '',
                 },
             ];
         return {

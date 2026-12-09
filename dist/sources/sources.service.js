@@ -84,9 +84,19 @@ let SourcesService = SourcesService_1 = class SourcesService {
     }
     async update(id, data) {
         await this.findById(id);
+        const { name, domain, feedUrl, category, language, reliabilityRating, fetchIntervalMins, isEnabled } = data;
         return this.prisma.newsSource.update({
             where: { id },
-            data,
+            data: {
+                name: name?.trim(),
+                domain: domain?.trim(),
+                feedUrl: feedUrl?.trim(),
+                category,
+                language,
+                reliabilityRating,
+                fetchIntervalMins,
+                isEnabled,
+            },
         });
     }
     async delete(id) {

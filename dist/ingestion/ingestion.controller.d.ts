@@ -7,19 +7,12 @@ export declare class IngestionController {
         sourcesChecked: number;
         newArticlesIngested: number;
         totalArticles: number;
+        alreadyRunning?: boolean;
     }>;
     reanalyzeArticle(articleId: string): Promise<{
         success: boolean;
         articleId: string;
-        modelVersion: any;
-        dossier: {
-            whatHappened: string;
-            whyItHappened: string;
-            bdImplications: string;
-            careerBusinessImpact: string;
-            whatHappensNext: string;
-            indicatorsToWatch: string[];
-            confidenceLevel: string;
-        };
+        modelVersion: string | undefined;
+        dossier: import("../ai/ai.service.js").IntelligenceDossier;
     }>;
 }
