@@ -1,12 +1,16 @@
+import { OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
-export declare class ArticlesService {
+export declare class ArticlesService implements OnModuleInit {
     private readonly prisma;
     private readonly aiService;
     private readonly cache;
     private readonly logger;
+    private pgTrgmAvailable;
     constructor(prisma: PrismaService, aiService: AiService, cache: AiCacheService);
+    onModuleInit(): Promise<void>;
+    private initFuzzySearch;
     getDateFilter(dateStr?: string): Promise<{
         gte: Date;
         lte: Date;
@@ -32,6 +36,9 @@ export declare class ArticlesService {
             isCurrentDate: boolean;
         };
     }>;
+    private escapeLikePattern;
+    private bigramSimilarity;
+    private fuzzySearchArticles;
     getPersonalizedFeed(userId: string, params: {
         page?: number;
         limit?: number;

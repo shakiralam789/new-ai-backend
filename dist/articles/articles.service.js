@@ -18,10 +18,30 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
     aiService;
     cache;
     logger = new Logger(ArticlesService_1.name);
+    pgTrgmAvailable = false;
     constructor(prisma, aiService, cache) {
         this.prisma = prisma;
         this.aiService = aiService;
         this.cache = cache;
+    }
+    async onModuleInit() {
+        await this.initFuzzySearch();
+    }
+    async initFuzzySearch() {
+        try {
+            await this.prisma.$executeRawUnsafe('CREATE EXTENSION IF NOT EXISTS pg_trgm');
+            await this.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS articles_title_trgm_idx ON articles USING gin (title gin_trgm_ops)');
+            await this.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS articles_title_bn_trgm_idx ON articles USING gin (title_bn gin_trgm_ops)');
+            await this.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS articles_title_en_trgm_idx ON articles USING gin (title_en gin_trgm_ops)');
+            await this.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS articles_summary_trgm_idx ON articles USING gin (summary gin_trgm_ops)');
+            await this.prisma.$executeRawUnsafe('CREATE INDEX IF NOT EXISTS articles_summary_bn_trgm_idx ON articles USING gin (summary_bn gin_trgm_ops)');
+            this.pgTrgmAvailable = true;
+            this.logger.log('🔍 PostgreSQL pg_trgm fuzzy search indexes ready.');
+        }
+        catch (err) {
+            this.pgTrgmAvailable = false;
+            this.logger.warn(`pg_trgm unavailable (${err.message}); using JS fuzzy search fallback.`);
+        }
     }
     async getDateFilter(dateStr) {
         if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
@@ -35,6 +55,17 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
         const page = params.page || 1;
         const limit = Math.min(params.limit || 20, 100);
         const skip = (page - 1) * limit;
+        const dateFilter = await this.getDateFilter(params.date);
+        if (params.search && params.search.trim()) {
+            return this.fuzzySearchArticles({
+                ...params,
+                search: params.search.trim(),
+                page,
+                limit,
+                skip,
+                dateFilter,
+            });
+        }
         const where = {};
         if (params.status)
             where.status = params.status;
@@ -47,16 +78,6 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                 },
             };
         }
-        if (params.search) {
-            where.OR = [
-                { title: { contains: params.search, mode: 'insensitive' } },
-                { titleBn: { contains: params.search, mode: 'insensitive' } },
-                { summary: { contains: params.search, mode: 'insensitive' } },
-                { summaryBn: { contains: params.search, mode: 'insensitive' } },
-                { content: { contains: params.search, mode: 'insensitive' } },
-            ];
-        }
-        const dateFilter = await this.getDateFilter(params.date);
         if (dateFilter) {
             where.publishedAt = {
                 gte: dateFilter.gte,
@@ -78,6 +99,230 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
             this.prisma.article.count({ where }),
         ]);
         const translatedArticles = await this.ensureTranslations(articles, params.lang);
+        return {
+            data: translatedArticles,
+            meta: {
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
+                date: dateFilter ? dateFilter.dateStr : 'all',
+                isCurrentDate: !params.date || params.date === 'today' || params.date === 'current',
+            },
+        };
+    }
+    escapeLikePattern(value) {
+        return value.replace(/[\\%_]/g, '\\$&');
+    }
+    bigramSimilarity(a, b) {
+        const s1 = a.toLowerCase().trim();
+        const s2 = b.toLowerCase().trim();
+        if (!s1 || !s2)
+            return 0;
+        if (s1 === s2)
+            return 1;
+        if (s2.includes(s1))
+            return 0.9;
+        if (s1.length < 2 || s2.length < 2)
+            return 0;
+        const getBigrams = (str) => {
+            const map = new Map();
+            for (let i = 0; i < str.length - 1; i++) {
+                const bg = str.slice(i, i + 2);
+                map.set(bg, (map.get(bg) || 0) + 1);
+            }
+            return map;
+        };
+        const bigrams1 = getBigrams(s1);
+        const bigrams2 = getBigrams(s2);
+        let intersection = 0;
+        for (const [bg, count1] of bigrams1.entries()) {
+            const count2 = bigrams2.get(bg) || 0;
+            intersection += Math.min(count1, count2);
+        }
+        return (2 * intersection) / (s1.length - 1 + (s2.length - 1));
+    }
+    async fuzzySearchArticles(params) {
+        const { page, limit, skip, dateFilter } = params;
+        const cleanSearch = params.search.normalize('NFC').trim();
+        const tokens = Array.from(new Set(cleanSearch
+            .split(/\s+/)
+            .map((t) => t.trim())
+            .filter((t) => t.length > 0))).slice(0, 6);
+        if (this.pgTrgmAvailable && tokens.length > 0) {
+            try {
+                const baseConditions = [];
+                const baseValues = [];
+                const addParam = (val) => {
+                    baseValues.push(val);
+                    return `$${baseValues.length}`;
+                };
+                if (params.status) {
+                    const p = addParam(params.status);
+                    baseConditions.push(`status::text = ${p}`);
+                }
+                if (params.sourceId) {
+                    const p = addParam(params.sourceId);
+                    baseConditions.push(`source_id = ${p}`);
+                }
+                if (params.topic && params.topic !== 'all') {
+                    const p = addParam(params.topic);
+                    baseConditions.push(`EXISTS (SELECT 1 FROM article_topics at WHERE at.article_id = articles.id AND at.topic = ${p})`);
+                }
+                if (dateFilter) {
+                    const pStart = addParam(dateFilter.gte);
+                    const pEnd = addParam(dateFilter.lte);
+                    baseConditions.push(`published_at >= ${pStart} AND published_at <= ${pEnd}`);
+                }
+                const tokenPredicates = [];
+                const tokenScores = [];
+                for (const tok of tokens) {
+                    const tokParam = addParam(tok);
+                    const likeParam = addParam(`%${this.escapeLikePattern(tok)}%`);
+                    if (tok.length >= 3) {
+                        tokenPredicates.push(`(${tokParam} <<% title OR ${tokParam} <<% title_bn OR ${tokParam} <<% title_en OR ${tokParam} <<% summary OR ${tokParam} <<% summary_bn OR ${tokParam} <<% summary_en OR title ILIKE ${likeParam} OR title_bn ILIKE ${likeParam} OR title_en ILIKE ${likeParam} OR summary ILIKE ${likeParam} OR summary_bn ILIKE ${likeParam} OR summary_en ILIKE ${likeParam} OR content ILIKE ${likeParam} OR content_bn ILIKE ${likeParam} OR content_en ILIKE ${likeParam})`);
+                        tokenScores.push(`GREATEST(COALESCE(strict_word_similarity(${tokParam}, title), 0), COALESCE(strict_word_similarity(${tokParam}, title_bn), 0), COALESCE(strict_word_similarity(${tokParam}, title_en), 0), COALESCE(strict_word_similarity(${tokParam}, summary), 0) * 0.85, COALESCE(strict_word_similarity(${tokParam}, summary_bn), 0) * 0.85, COALESCE(strict_word_similarity(${tokParam}, summary_en), 0) * 0.85, CASE WHEN title ILIKE ${likeParam} OR title_bn ILIKE ${likeParam} OR title_en ILIKE ${likeParam} THEN 0.95 ELSE 0 END, CASE WHEN content ILIKE ${likeParam} OR content_bn ILIKE ${likeParam} OR content_en ILIKE ${likeParam} THEN 0.5 ELSE 0 END)`);
+                    }
+                    else {
+                        tokenPredicates.push(`(title ILIKE ${likeParam} OR title_bn ILIKE ${likeParam} OR title_en ILIKE ${likeParam} OR summary ILIKE ${likeParam} OR summary_bn ILIKE ${likeParam} OR summary_en ILIKE ${likeParam} OR content ILIKE ${likeParam} OR content_bn ILIKE ${likeParam} OR content_en ILIKE ${likeParam})`);
+                        tokenScores.push(`(CASE WHEN title ILIKE ${likeParam} OR title_bn ILIKE ${likeParam} OR title_en ILIKE ${likeParam} THEN 0.9 ELSE 0.45 END)`);
+                    }
+                }
+                const countValues = [...baseValues];
+                const fullLikeParam = addParam(`%${this.escapeLikePattern(cleanSearch)}%`);
+                const scoreExpr = `(
+          (CASE WHEN title ILIKE ${fullLikeParam} OR title_bn ILIKE ${fullLikeParam} OR title_en ILIKE ${fullLikeParam} THEN 2.0 ELSE 0 END)
+          + (CASE WHEN summary ILIKE ${fullLikeParam} OR summary_bn ILIKE ${fullLikeParam} OR summary_en ILIKE ${fullLikeParam} THEN 0.8 ELSE 0 END)
+          + (${tokenScores.join(' + ')}) / ${tokens.length}.0
+        )`;
+                const runTrgmPass = async (joinOp) => {
+                    const searchExpr = tokenPredicates.length === 1
+                        ? tokenPredicates[0]
+                        : `(${tokenPredicates.join(` ${joinOp} `)})`;
+                    const allConditions = [...baseConditions, searchExpr];
+                    const whereSql = allConditions.join(' AND ');
+                    return this.prisma.$transaction(async (tx) => {
+                        await tx.$executeRawUnsafe('SET LOCAL pg_trgm.strict_word_similarity_threshold = 0.42');
+                        const countRows = await tx.$queryRawUnsafe(`SELECT COUNT(*)::int AS total FROM articles WHERE ${whereSql}`, ...countValues);
+                        const total = countRows[0]?.total || 0;
+                        if (total === 0) {
+                            return { total: 0, ids: [] };
+                        }
+                        const limitParam = `$${baseValues.length + 1}`;
+                        const skipParam = `$${baseValues.length + 2}`;
+                        const rows = await tx.$queryRawUnsafe(`SELECT id FROM articles WHERE ${whereSql} ORDER BY ${scoreExpr} DESC, published_at DESC NULLS LAST LIMIT ${limitParam} OFFSET ${skipParam}`, ...baseValues, limit, skip);
+                        return { total, ids: rows.map((r) => r.id) };
+                    });
+                };
+                let result = await runTrgmPass('AND');
+                if (result.total === 0 && tokens.length >= 2) {
+                    result = await runTrgmPass('OR');
+                }
+                if (result.ids.length === 0) {
+                    return {
+                        data: [],
+                        meta: {
+                            total: result.total,
+                            page,
+                            limit,
+                            totalPages: Math.ceil(result.total / limit),
+                            date: dateFilter ? dateFilter.dateStr : 'all',
+                            isCurrentDate: !params.date || params.date === 'today' || params.date === 'current',
+                        },
+                    };
+                }
+                const fetched = await this.prisma.article.findMany({
+                    where: { id: { in: result.ids } },
+                    include: {
+                        source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                        topics: { select: { topic: true, confidence: true } },
+                        analyses: true,
+                    },
+                });
+                const byId = new Map(fetched.map((a) => [a.id, a]));
+                const ordered = result.ids.map((id) => byId.get(id)).filter(Boolean);
+                const translatedArticles = await this.ensureTranslations(ordered, params.lang);
+                return {
+                    data: translatedArticles,
+                    meta: {
+                        total: result.total,
+                        page,
+                        limit,
+                        totalPages: Math.ceil(result.total / limit),
+                        date: dateFilter ? dateFilter.dateStr : 'all',
+                        isCurrentDate: !params.date || params.date === 'today' || params.date === 'current',
+                    },
+                };
+            }
+            catch (err) {
+                this.logger.warn(`pg_trgm search fallback triggered: ${err.message}`);
+            }
+        }
+        const baseWhere = {};
+        if (params.status)
+            baseWhere.status = params.status;
+        if (params.sourceId)
+            baseWhere.sourceId = params.sourceId;
+        if (params.topic && params.topic !== 'all') {
+            baseWhere.topics = { some: { topic: params.topic } };
+        }
+        if (dateFilter) {
+            baseWhere.publishedAt = { gte: dateFilter.gte, lte: dateFilter.lte };
+        }
+        const tokenConditions = tokens.map((tok) => ({
+            OR: [
+                { title: { contains: tok, mode: 'insensitive' } },
+                { titleBn: { contains: tok, mode: 'insensitive' } },
+                { titleEn: { contains: tok, mode: 'insensitive' } },
+                { summary: { contains: tok, mode: 'insensitive' } },
+                { summaryBn: { contains: tok, mode: 'insensitive' } },
+                { summaryEn: { contains: tok, mode: 'insensitive' } },
+                { content: { contains: tok, mode: 'insensitive' } },
+            ],
+        }));
+        let candidates = await this.prisma.article.findMany({
+            where: { ...baseWhere, AND: tokenConditions },
+            take: 150,
+            orderBy: { publishedAt: 'desc' },
+            include: {
+                source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                topics: { select: { topic: true, confidence: true } },
+                analyses: true,
+            },
+        });
+        if (candidates.length === 0) {
+            candidates = await this.prisma.article.findMany({
+                where: baseWhere,
+                take: 250,
+                orderBy: { publishedAt: 'desc' },
+                include: {
+                    source: { select: { id: true, name: true, domain: true, reliabilityRating: true } },
+                    topics: { select: { topic: true, confidence: true } },
+                    analyses: true,
+                },
+            });
+        }
+        const scored = candidates
+            .map((art) => {
+            const haystacks = [art.title, art.titleBn, art.titleEn, art.summary, art.summaryBn]
+                .filter(Boolean)
+                .map((s) => String(s));
+            let best = 0;
+            for (const text of haystacks) {
+                best = Math.max(best, this.bigramSimilarity(cleanSearch, text));
+                for (const word of text.split(/\s+/)) {
+                    for (const tok of tokens) {
+                        best = Math.max(best, this.bigramSimilarity(tok, word));
+                    }
+                }
+            }
+            return { art, score: best };
+        })
+            .filter((item) => item.score >= 0.4)
+            .sort((a, b) => b.score - a.score);
+        const total = scored.length;
+        const paged = scored.slice(skip, skip + limit).map((s) => s.art);
+        const translatedArticles = await this.ensureTranslations(paged, params.lang);
         return {
             data: translatedArticles,
             meta: {
