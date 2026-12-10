@@ -605,7 +605,7 @@ export class IngestionService implements OnModuleInit {
               });
               if (trans?.titleBn) {
                 titleBn = trans.titleBn;
-                summaryBn = trans.summaryBn || summary;
+                summaryBn = trans.summaryBn || null;
               }
             } catch (err: any) {
               this.logger.warn(`AI translation to Bangla during ingestion failed: ${err.message}`);
@@ -618,7 +618,7 @@ export class IngestionService implements OnModuleInit {
               });
               if (transEn?.titleEn) {
                 titleEn = transEn.titleEn;
-                summaryEn = transEn.summaryEn || summary;
+                summaryEn = transEn.summaryEn || null;
               }
             } catch (err: any) {
               this.logger.warn(`AI translation to English during ingestion failed: ${err.message}`);

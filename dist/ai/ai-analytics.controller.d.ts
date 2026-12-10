@@ -69,12 +69,12 @@ export declare class AiAnalyticsController {
         };
     }>;
     getTimeseries(query: Record<string, any>): Promise<{
-        estimatedCost: number;
         date: string;
         requests: number;
         actualCalls: number;
         cacheHits: number;
         totalTokens: number;
+        estimatedCost: number;
     }[]>;
     getUserUsage(query: Record<string, any>): Promise<{
         totalRequests: number;
@@ -98,7 +98,14 @@ export declare class AiAnalyticsController {
             alertsEnabled: boolean;
         };
         currentSpendTodayUsd: number;
+        currentSpendMonthUsd: number;
+        errorRateTodayPct: number;
+        cacheHitRateTodayPct: number;
         dailyThresholdExceeded: boolean;
+        monthlyThresholdExceeded: boolean;
+        errorRateExceeded: boolean;
+        cacheHitRateLow: boolean;
+        warnings: string[];
     }>;
     updateAlerts(body: UpdateAiAlertsDto): Promise<{
         id: string;

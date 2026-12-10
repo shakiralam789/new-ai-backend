@@ -44,21 +44,28 @@ export class AiCacheService implements OnModuleDestroy {
 
     try {
       this.redis = new (Redis as any)(redisUrl, {
+        // Keep retrying forever with backoff (max 30 s). Returning null here would stop
+        // reconnecting for good, leaving the app uncached until the next restart.
         retryStrategy: (times: number) => {
-          if (times > 5) {
-            this.logger.warn(`Redis retry limit reached. Continuing with in-memory fallback.`);
-            return null;
+          if (times === 5) {
+            this.logger.warn(`Redis still unreachable; AI cache disabled until it reconnects (retrying in the background).`);
           }
-          return Math.min(times * 200, 2000);
+          return Math.min(times * 500, 30_000);
         },
-        maxRetriesPerRequest: 3,
+        // Fail fast while disconnected instead of queueing commands behind the reconnect.
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false,
         enableReadyCheck: true,
         lazyConnect: false,
       });
 
-      this.redis?.on('connect', () => {
+      this.redis?.on('ready', () => {
         this.isConnected = true;
         this.logger.log(`⚡ Redis connected for AI Shared Cache & Locks (${redisUrl})`);
+      });
+
+      this.redis?.on('close', () => {
+        this.isConnected = false;
       });
 
       this.redis?.on('error', (err: any) => {
@@ -139,11 +146,7 @@ export class AiCacheService implements OnModuleDestroy {
         if (cachedRaw) {
           const latency = Date.now() - startTime;
           await this.recordHit(key, latency);
-          if (options.onHit) {
-            try {
-              options.onHit(latency);
-            } catch {}
-          }
+          this.notifyHit(options, latency);
           try {
             return JSON.parse(cachedRaw) as T;
           } catch {
@@ -159,14 +162,18 @@ export class AiCacheService implements OnModuleDestroy {
     if (this.inFlightMap.has(key)) {
       await this.recordDedup(key);
       this.logger.debug(`[Deduplication] In-flight promise joined for key: ${key}`);
-      return this.inFlightMap.get(key);
+      const joined = (await this.inFlightMap.get(key)) as T | null;
+      if (joined !== null && joined !== undefined) this.notifyHit(options, Date.now() - startTime);
+      return joined;
     }
 
     // 3. Distributed Redis Locking & Request Coalescing
     const lockKey = `ai:lock:${key}`;
     const lockToken = Math.random().toString(36).substring(2);
-    const lockWaitMs = options.lockWaitMs || 15000;
-    const lockTtlSeconds = options.lockTtlSeconds || 30;
+    // The lock must outlive a slow AI call (several models may be tried in turn), and
+    // waiters wait about as long, so they rarely give up and call the AI themselves.
+    const lockWaitMs = options.lockWaitMs || 60_000;
+    const lockTtlSeconds = options.lockTtlSeconds || 120;
 
     const executeAndCache = async (): Promise<T | null> => {
       let isLeader = false;
@@ -195,6 +202,7 @@ export class AiCacheService implements OnModuleDestroy {
               if (res) {
                 const latency = Date.now() - startTime;
                 await this.recordHit(key, latency);
+                this.notifyHit(options, latency);
                 try {
                   return JSON.parse(res) as T;
                 } catch {
@@ -284,6 +292,15 @@ export class AiCacheService implements OnModuleDestroy {
     return promise;
   }
 
+  private notifyHit(options: CacheOptions, latencyMs: number) {
+    if (!options.onHit) return;
+    try {
+      options.onHit(latencyMs);
+    } catch {
+      // usage logging must never break the request
+    }
+  }
+
   /**
    * Invalidate specific keys or all keys matching a given tag.
    */
@@ -324,10 +341,6 @@ export class AiCacheService implements OnModuleDestroy {
       pipeline.incr('ai:metrics:cache_hits');
       pipeline.incrby('ai:metrics:cache_latency_total', Math.round(latencyMs));
       pipeline.incr('ai:metrics:cache_latency_count');
-      // Approximate 1,500 input + 600 output tokens saved per cache hit
-      pipeline.incrby('ai:metrics:tokens_saved', 2100);
-      // Cost estimate: ~$0.0003 per typical Gemini Flash call avoided
-      pipeline.incrbyfloat('ai:metrics:cost_saved_usd', 0.00035);
       await pipeline.exec();
     } catch {
       // Non-blocking metrics recording
@@ -353,9 +366,6 @@ export class AiCacheService implements OnModuleDestroy {
     try {
       const pipeline = this.redis.pipeline();
       pipeline.incr('ai:metrics:deduped_requests');
-      // Coalesced requests save a full Gemini API call
-      pipeline.incrby('ai:metrics:tokens_saved', 2100);
-      pipeline.incrbyfloat('ai:metrics:cost_saved_usd', 0.00035);
       await pipeline.exec();
     } catch {
       // Non-blocking metrics recording

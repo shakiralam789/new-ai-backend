@@ -127,13 +127,15 @@ let AiUsageService = AiUsageService_1 = class AiUsageService {
     }
     async recordRequest(params) {
         try {
-            const estimatedCost = this.calculateCost(params.model, params.inputTokens, params.outputTokens);
-            const pricing = this.pricingMap.get(params.model);
-            const provider = params.provider || (pricing ? pricing.provider : 'Google Gemini');
+            const isCacheHit = params.cacheStatus === 'HIT' && !params.actualApiCalled;
+            const model = isCacheHit ? 'cache' : params.model;
+            const pricing = this.pricingMap.get(model);
+            const provider = isCacheHit ? 'Cache' : params.provider || (pricing ? pricing.provider : 'Google Gemini');
+            const estimatedCost = pricing ? this.calculateCost(model, params.inputTokens, params.outputTokens) : 0;
             await this.prisma.aiRequestLog.create({
                 data: {
                     provider,
-                    model: params.model,
+                    model,
                     operation: params.operation,
                     callingModule: params.callingModule || 'ai.service',
                     userId: params.userId || null,

@@ -55,10 +55,10 @@ let AiAnalyticsService = AiAnalyticsService_1 = class AiAnalyticsService {
             return { gte: start, lte: lastDayPrevMonth };
         }
         if (range === 'custom' && customStart && customEnd) {
-            return {
-                gte: new Date(customStart),
-                lte: new Date(new Date(customEnd).setHours(23, 59, 59, 999)),
-            };
+            const start = new Date(`${customStart.slice(0, 10)}T00:00:00.000+06:00`);
+            const end = new Date(`${customEnd.slice(0, 10)}T23:59:59.999+06:00`);
+            if (!isNaN(start.getTime()) && !isNaN(end.getTime()))
+                return { gte: start, lte: end };
         }
         const start = new Date(Date.UTC(y, m, d, 0, 0, 0) - bstOffset);
         const end = new Date(Date.UTC(y, m, d, 23, 59, 59, 999) - bstOffset);
@@ -111,8 +111,8 @@ let AiAnalyticsService = AiAnalyticsService_1 = class AiAnalyticsService {
             if (c.cacheStatus === 'MISS')
                 cacheMisses = c._count.id;
         }
-        const tokensSavedThroughCache = cacheHits * 2100;
-        const estimatedMoneySavedUsd = parseFloat((cacheHits * 0.00035).toFixed(4));
+        const { tokensSaved: tokensSavedThroughCache, costSaved } = await this.estimateCacheSavings(where);
+        const estimatedMoneySavedUsd = parseFloat(costSaved.toFixed(4));
         const totalCacheLookups = cacheHits + cacheMisses;
         const cacheHitPercentage = totalCacheLookups > 0 ? parseFloat(((cacheHits / totalCacheLookups) * 100).toFixed(1)) : 0;
         return {
@@ -132,6 +132,29 @@ let AiAnalyticsService = AiAnalyticsService_1 = class AiAnalyticsService {
             estimatedMoneySavedUsd,
             avgResponseTimeMs,
         };
+    }
+    async estimateCacheSavings(where) {
+        const [hitsByOp, callsByOp] = await Promise.all([
+            this.prisma.aiRequestLog.groupBy({
+                by: ['operation'],
+                where: { ...where, cacheStatus: 'HIT' },
+                _count: { id: true },
+            }),
+            this.prisma.aiRequestLog.groupBy({
+                by: ['operation'],
+                where: { ...where, provider: 'Google Gemini', actualApiCalled: true, status: 'SUCCESS' },
+                _avg: { totalTokens: true, estimatedCost: true },
+            }),
+        ]);
+        const avg = new Map(callsByOp.map((c) => [c.operation, c._avg]));
+        let tokensSaved = 0;
+        let costSaved = 0;
+        for (const h of hitsByOp) {
+            const a = avg.get(h.operation);
+            tokensSaved += Math.round(h._count.id * (a?.totalTokens ?? 0));
+            costSaved += h._count.id * (a?.estimatedCost ?? 0);
+        }
+        return { tokensSaved, costSaved };
     }
     async getBreakdown(filter) {
         const { gte, lte } = this.getDateBounds(filter.range, filter.startDate, filter.endDate);
@@ -213,44 +236,24 @@ let AiAnalyticsService = AiAnalyticsService_1 = class AiAnalyticsService {
     }
     async getTimeseries(filter) {
         const { gte, lte } = this.getDateBounds(filter.range || 'last7days', filter.startDate, filter.endDate);
-        const logs = await this.prisma.aiRequestLog.findMany({
-            where: { createdAt: { gte, lte } },
-            select: {
-                createdAt: true,
-                totalTokens: true,
-                estimatedCost: true,
-                cacheStatus: true,
-                status: true,
-            },
-            orderBy: { createdAt: 'asc' },
-        });
-        const dayMap = new Map();
-        for (const log of logs) {
-            const dayKey = log.createdAt.toISOString().slice(0, 10);
-            if (!dayMap.has(dayKey)) {
-                dayMap.set(dayKey, {
-                    date: dayKey,
-                    requests: 0,
-                    actualCalls: 0,
-                    cacheHits: 0,
-                    totalTokens: 0,
-                    estimatedCost: 0,
-                });
-            }
-            const item = dayMap.get(dayKey);
-            item.requests++;
-            if (log.cacheStatus === 'HIT') {
-                item.cacheHits++;
-            }
-            else {
-                item.actualCalls++;
-            }
-            item.totalTokens += log.totalTokens;
-            item.estimatedCost += log.estimatedCost;
-        }
-        return Array.from(dayMap.values()).map((d) => ({
-            ...d,
-            estimatedCost: parseFloat(d.estimatedCost.toFixed(4)),
+        const rows = await this.prisma.$queryRaw `
+      SELECT to_char((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS date,
+             count(*) AS requests,
+             count(*) FILTER (WHERE cache_status <> 'HIT') AS actual_calls,
+             count(*) FILTER (WHERE cache_status = 'HIT') AS cache_hits,
+             sum(total_tokens) AS total_tokens,
+             sum(estimated_cost) AS estimated_cost
+      FROM ai_request_logs
+      WHERE created_at >= ${gte} AND created_at <= ${lte}
+      GROUP BY 1
+      ORDER BY 1`;
+        return rows.map((r) => ({
+            date: r.date,
+            requests: Number(r.requests),
+            actualCalls: Number(r.actual_calls),
+            cacheHits: Number(r.cache_hits),
+            totalTokens: Number(r.total_tokens ?? 0),
+            estimatedCost: parseFloat(Number(r.estimated_cost ?? 0).toFixed(4)),
         }));
     }
     async getUserUsage(filter) {
@@ -311,18 +314,52 @@ let AiAnalyticsService = AiAnalyticsService_1 = class AiAnalyticsService {
                 },
             });
         }
-        const { gte, lte } = this.getDateBounds('today');
-        const todaySums = await this.prisma.aiRequestLog.aggregate({
-            where: { createdAt: { gte, lte } },
-            _sum: { estimatedCost: true },
-            _count: { id: true },
-        });
+        const today = this.getDateBounds('today');
+        const month = this.getDateBounds('thisMonth');
+        const [todaySums, monthSums, todayByStatus, todayByCache] = await Promise.all([
+            this.prisma.aiRequestLog.aggregate({ where: { createdAt: today }, _sum: { estimatedCost: true } }),
+            this.prisma.aiRequestLog.aggregate({ where: { createdAt: month }, _sum: { estimatedCost: true } }),
+            this.prisma.aiRequestLog.groupBy({
+                by: ['status'],
+                where: { createdAt: today, actualApiCalled: true },
+                _count: { id: true },
+            }),
+            this.prisma.aiRequestLog.groupBy({ by: ['cacheStatus'], where: { createdAt: today }, _count: { id: true } }),
+        ]);
         const todaySpend = todaySums._sum.estimatedCost || 0;
-        const isOverDailyLimit = todaySpend >= alertConfig.dailySpendLimitUsd;
+        const monthSpend = monthSums._sum.estimatedCost || 0;
+        const apiCalls = todayByStatus.reduce((n, g) => n + g._count.id, 0);
+        const apiFailures = todayByStatus.filter((g) => g.status !== 'SUCCESS').reduce((n, g) => n + g._count.id, 0);
+        const errorRatePct = apiCalls > 0 ? (apiFailures / apiCalls) * 100 : 0;
+        const hits = todayByCache.find((g) => g.cacheStatus === 'HIT')?._count.id ?? 0;
+        const lookups = todayByCache.reduce((n, g) => n + g._count.id, 0);
+        const cacheHitRatePct = lookups > 0 ? (hits / lookups) * 100 : 0;
+        const on = alertConfig.alertsEnabled;
+        const dailyThresholdExceeded = on && todaySpend >= alertConfig.dailySpendLimitUsd;
+        const monthlyThresholdExceeded = on && monthSpend >= alertConfig.monthlySpendLimitUsd;
+        const errorRateExceeded = on && apiCalls >= 20 && errorRatePct > alertConfig.errorRateThresholdPct;
+        const cacheHitRateLow = on && lookups >= 50 && cacheHitRatePct < alertConfig.minCacheHitRatePct;
+        const warnings = [];
+        if (monthlyThresholdExceeded) {
+            warnings.push(`This month's AI spending ($${monthSpend.toFixed(4)}) has reached the monthly limit of $${alertConfig.monthlySpendLimitUsd}.`);
+        }
+        if (errorRateExceeded) {
+            warnings.push(`${errorRatePct.toFixed(1)}% of today's AI API calls failed (${apiFailures} of ${apiCalls}), above the ${alertConfig.errorRateThresholdPct}% threshold. Check the request logs for quota or rate-limit errors.`);
+        }
+        if (cacheHitRateLow) {
+            warnings.push(`Today's cache hit rate is ${cacheHitRatePct.toFixed(1)}%, below the ${alertConfig.minCacheHitRatePct}% target.`);
+        }
         return {
             config: alertConfig,
             currentSpendTodayUsd: parseFloat(todaySpend.toFixed(4)),
-            dailyThresholdExceeded: isOverDailyLimit,
+            currentSpendMonthUsd: parseFloat(monthSpend.toFixed(4)),
+            errorRateTodayPct: parseFloat(errorRatePct.toFixed(1)),
+            cacheHitRateTodayPct: parseFloat(cacheHitRatePct.toFixed(1)),
+            dailyThresholdExceeded,
+            monthlyThresholdExceeded,
+            errorRateExceeded,
+            cacheHitRateLow,
+            warnings,
         };
     }
     async updateAlerts(data) {

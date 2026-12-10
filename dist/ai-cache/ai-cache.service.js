@@ -28,19 +28,22 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
         try {
             this.redis = new Redis(redisUrl, {
                 retryStrategy: (times) => {
-                    if (times > 5) {
-                        this.logger.warn(`Redis retry limit reached. Continuing with in-memory fallback.`);
-                        return null;
+                    if (times === 5) {
+                        this.logger.warn(`Redis still unreachable; AI cache disabled until it reconnects (retrying in the background).`);
                     }
-                    return Math.min(times * 200, 2000);
+                    return Math.min(times * 500, 30_000);
                 },
-                maxRetriesPerRequest: 3,
+                maxRetriesPerRequest: 1,
+                enableOfflineQueue: false,
                 enableReadyCheck: true,
                 lazyConnect: false,
             });
-            this.redis?.on('connect', () => {
+            this.redis?.on('ready', () => {
                 this.isConnected = true;
                 this.logger.log(`⚡ Redis connected for AI Shared Cache & Locks (${redisUrl})`);
+            });
+            this.redis?.on('close', () => {
+                this.isConnected = false;
             });
             this.redis?.on('error', (err) => {
                 this.isConnected = false;
@@ -87,12 +90,7 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
                 if (cachedRaw) {
                     const latency = Date.now() - startTime;
                     await this.recordHit(key, latency);
-                    if (options.onHit) {
-                        try {
-                            options.onHit(latency);
-                        }
-                        catch { }
-                    }
+                    this.notifyHit(options, latency);
                     try {
                         return JSON.parse(cachedRaw);
                     }
@@ -108,12 +106,15 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
         if (this.inFlightMap.has(key)) {
             await this.recordDedup(key);
             this.logger.debug(`[Deduplication] In-flight promise joined for key: ${key}`);
-            return this.inFlightMap.get(key);
+            const joined = (await this.inFlightMap.get(key));
+            if (joined !== null && joined !== undefined)
+                this.notifyHit(options, Date.now() - startTime);
+            return joined;
         }
         const lockKey = `ai:lock:${key}`;
         const lockToken = Math.random().toString(36).substring(2);
-        const lockWaitMs = options.lockWaitMs || 15000;
-        const lockTtlSeconds = options.lockTtlSeconds || 30;
+        const lockWaitMs = options.lockWaitMs || 60_000;
+        const lockTtlSeconds = options.lockTtlSeconds || 120;
         const executeAndCache = async () => {
             let isLeader = false;
             if (this.isConnected && this.redis) {
@@ -130,6 +131,7 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
                             if (res) {
                                 const latency = Date.now() - startTime;
                                 await this.recordHit(key, latency);
+                                this.notifyHit(options, latency);
                                 try {
                                     return JSON.parse(res);
                                 }
@@ -208,6 +210,15 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
         this.inFlightMap.set(key, promise);
         return promise;
     }
+    notifyHit(options, latencyMs) {
+        if (!options.onHit)
+            return;
+        try {
+            options.onHit(latencyMs);
+        }
+        catch {
+        }
+    }
     async invalidateTag(tag) {
         if (!this.isConnected || !this.redis)
             return 0;
@@ -241,8 +252,6 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
             pipeline.incr('ai:metrics:cache_hits');
             pipeline.incrby('ai:metrics:cache_latency_total', Math.round(latencyMs));
             pipeline.incr('ai:metrics:cache_latency_count');
-            pipeline.incrby('ai:metrics:tokens_saved', 2100);
-            pipeline.incrbyfloat('ai:metrics:cost_saved_usd', 0.00035);
             await pipeline.exec();
         }
         catch {
@@ -268,8 +277,6 @@ let AiCacheService = AiCacheService_1 = class AiCacheService {
         try {
             const pipeline = this.redis.pipeline();
             pipeline.incr('ai:metrics:deduped_requests');
-            pipeline.incrby('ai:metrics:tokens_saved', 2100);
-            pipeline.incrbyfloat('ai:metrics:cost_saved_usd', 0.00035);
             await pipeline.exec();
         }
         catch {

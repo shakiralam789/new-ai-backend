@@ -37,6 +37,7 @@ export declare class AiCacheService implements OnModuleDestroy {
     }): string;
     private canonicalize;
     getOrSet<T>(key: string, loader: () => Promise<T | null>, options?: CacheOptions): Promise<T | null>;
+    private notifyHit;
     invalidateTag(tag: string): Promise<number>;
     delete(key: string): Promise<void>;
     private recordHit;

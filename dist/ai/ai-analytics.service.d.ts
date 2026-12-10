@@ -43,6 +43,7 @@ export declare class AiAnalyticsService {
         estimatedMoneySavedUsd: number;
         avgResponseTimeMs: number;
     }>;
+    private estimateCacheSavings;
     getBreakdown(filter: AdminAnalyticsFilter): Promise<{
         provider: string;
         model: string;
@@ -88,12 +89,12 @@ export declare class AiAnalyticsService {
         };
     }>;
     getTimeseries(filter: AdminAnalyticsFilter): Promise<{
-        estimatedCost: number;
         date: string;
         requests: number;
         actualCalls: number;
         cacheHits: number;
         totalTokens: number;
+        estimatedCost: number;
     }[]>;
     getUserUsage(filter: AdminAnalyticsFilter): Promise<{
         totalRequests: number;
@@ -117,7 +118,14 @@ export declare class AiAnalyticsService {
             alertsEnabled: boolean;
         };
         currentSpendTodayUsd: number;
+        currentSpendMonthUsd: number;
+        errorRateTodayPct: number;
+        cacheHitRateTodayPct: number;
         dailyThresholdExceeded: boolean;
+        monthlyThresholdExceeded: boolean;
+        errorRateExceeded: boolean;
+        cacheHitRateLow: boolean;
+        warnings: string[];
     }>;
     updateAlerts(data: {
         dailySpendLimitUsd?: number;

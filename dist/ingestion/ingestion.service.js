@@ -505,7 +505,7 @@ let IngestionService = IngestionService_1 = class IngestionService {
                             });
                             if (trans?.titleBn) {
                                 titleBn = trans.titleBn;
-                                summaryBn = trans.summaryBn || summary;
+                                summaryBn = trans.summaryBn || null;
                             }
                         }
                         catch (err) {
@@ -520,7 +520,7 @@ let IngestionService = IngestionService_1 = class IngestionService {
                             });
                             if (transEn?.titleEn) {
                                 titleEn = transEn.titleEn;
-                                summaryEn = transEn.summaryEn || summary;
+                                summaryEn = transEn.summaryEn || null;
                             }
                         }
                         catch (err) {

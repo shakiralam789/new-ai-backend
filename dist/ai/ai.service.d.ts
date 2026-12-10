@@ -20,14 +20,18 @@ export declare class AiService {
     private readonly logger;
     private genAI;
     private readonly candidateModels;
-    private geminiQuotaExhaustedUntil;
+    private readonly modelPausedUntil;
     private handleGeminiError;
+    private trackedModel;
+    private recordFallbackTranslation;
+    private isModelPaused;
     private isGeminiAvailable;
     constructor(config: ConfigService, cache: AiCacheService, usage: AiUsageService);
     private initGemini;
     isAvailable(): boolean;
     generateIntelligence(title: string, summary: string, sourceName: string): Promise<IntelligenceDossier | null>;
     fallbackTranslate(text: string, targetLang?: 'bn' | 'en'): Promise<string>;
+    tryFallbackTranslate(text: string, targetLang?: 'bn' | 'en'): Promise<string | null>;
     translateArticleToBangla(article: {
         title: string;
         summary?: string | null;
