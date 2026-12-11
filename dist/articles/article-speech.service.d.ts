@@ -1,6 +1,7 @@
 import { type Readable } from 'node:stream';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
+import { ArticlesService } from './articles.service.js';
 import type { SpeechMode, SpeechVoice } from './speech-voices.js';
 import { type SegmentTiming } from './speech-align.js';
 export interface SpeechSentence {
@@ -14,11 +15,14 @@ export declare const SPEECH_CACHE_VERSION = "v2";
 export declare class ArticleSpeechService {
     private readonly prisma;
     private readonly aiService;
+    private readonly articles;
     private readonly logger;
     private readonly cacheDir;
     private readonly inFlight;
-    constructor(prisma: PrismaService, aiService: AiService);
+    constructor(prisma: PrismaService, aiService: AiService, articles: ArticlesService);
+    private readonly plans;
     getPlan(articleId: string, lang: 'bn' | 'en', mode: SpeechMode): Promise<SpeechSegment[]>;
+    private buildPlan;
     openSegmentAudio(articleId: string, index: number, voice: SpeechVoice, lang: 'bn' | 'en', mode: SpeechMode): Promise<{
         file: string;
     } | {

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { PassThrough, type Readable } from 'node:stream';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
+import { ArticlesService } from './articles.service.js';
 import { wavHeader } from '../ai/wav.js';
 import type { SpeechMode, SpeechVoice } from './speech-voices.js';
 import { alignSpeech, type SegmentTiming } from './speech-align.js';
@@ -25,11 +26,18 @@ export interface SpeechSegment {
   sentences: SpeechSentence[];
 }
 
-/** Longest text read for a "full article" (keeps audio size and quota use bounded). */
-const MAX_FULL_CHARS = 2500;
-/** Later segments hold about this many characters (~25-30 s of speech). The first segment is
- * only the first sentence (usually the headline), so its audio is ready in 1-2 seconds. */
-const SEGMENT_CHARS = 400;
+/** Safety limit for a "full article" (stored article text is at most ~10,000 characters). */
+const MAX_FULL_CHARS = 20_000;
+/**
+ * Segment sizes. The first segment is only the first sentence (usually the headline), so its
+ * audio is ready in 1-2 seconds; the second is short so it is ready before the first ends;
+ * later ones are longer (~1 min of speech) to keep the number of AI requests down. Each is
+ * generated only when playback gets near it.
+ */
+const SECOND_SEGMENT_CHARS = 400;
+const SEGMENT_CHARS = 900;
+/** How long a built plan is reused. */
+const PLAN_TTL_MS = 10 * 60_000;
 /**
  * Bump to discard previously generated audio (v2: no spoken style instruction). The player
  * puts it in audio URLs, so browsers that cached old audio fetch the new one too.
@@ -53,6 +61,7 @@ export class ArticleSpeechService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiService: AiService,
+    private readonly articles: ArticlesService,
   ) {}
 
   /**
@@ -60,24 +69,36 @@ export class ArticleSpeechService {
    * short so its audio is ready in a couple of seconds; later ones are generated while
    * earlier ones play (like video buffering).
    */
-  async getPlan(articleId: string, lang: 'bn' | 'en', mode: SpeechMode): Promise<SpeechSegment[]> {
-    const article = await this.prisma.article.findUnique({
-      where: { id: articleId },
-      select: {
-        id: true,
-        language: true,
-        title: true,
-        summary: true,
-        content: true,
-        titleBn: true,
-        summaryBn: true,
-        contentBn: true,
-        titleEn: true,
-        summaryEn: true,
-        contentEn: true,
-      },
-    });
-    if (!article) throw new NotFoundException('Article not found');
+  /** Recent plans: every segment request needs the plan, and building one may fetch the page. */
+  private readonly plans = new Map<string, { at: number; segments: Promise<SpeechSegment[]> }>();
+
+  getPlan(articleId: string, lang: 'bn' | 'en', mode: SpeechMode): Promise<SpeechSegment[]> {
+    const key = `${articleId}|${lang}|${mode}`;
+    const now = Date.now();
+    const hit = this.plans.get(key);
+    if (hit && now - hit.at < PLAN_TTL_MS) return hit.segments;
+    for (const [k, v] of this.plans) if (now - v.at >= PLAN_TTL_MS) this.plans.delete(k);
+    const segments = this.buildPlan(articleId, lang, mode);
+    this.plans.set(key, { at: now, segments });
+    segments.catch(() => this.plans.delete(key));
+    return segments;
+  }
+
+  private async buildPlan(articleId: string, lang: 'bn' | 'en', mode: SpeechMode): Promise<SpeechSegment[]> {
+    // findById loads the publisher's full text when only the feed teaser is stored, the same
+    // text the article page shows, so "full article" reads the whole story.
+    const article: ArticleText = await this.articles.findById(articleId);
+
+    if (mode === 'full' && !buildFullBody(article, lang)) {
+      // Reading in the other language: use the translation the article page shows (cached).
+      try {
+        const t = await this.articles.translateArticle(articleId, lang);
+        if (lang === 'en') article.contentEn = t?.contentEn ?? article.contentEn;
+        else article.contentBn = t?.contentBn ?? article.contentBn;
+      } catch (err: any) {
+        this.logger.warn(`No ${lang} translation to read for ${articleId}: ${err.message}`);
+      }
+    }
 
     const script = buildScript(article, lang, mode);
     if (!script) {
@@ -324,6 +345,15 @@ function cutAtSentence(text: string, max: number): string {
   return end > max * 0.5 ? slice.slice(0, end + 1) : slice;
 }
 
+/** The article body in `lang` (original or a real translation), or '' if there is none. */
+function buildFullBody(article: ArticleText, lang: 'bn' | 'en'): string {
+  const original = article.language === 'bn' || isMostlyBangla(article.title) ? 'bn' : 'en';
+  if (lang === original) return clean(article.content);
+  const translated = lang === 'bn' ? article.contentBn : article.contentEn;
+  const ok = lang === 'bn' ? isMostlyBangla(translated) : Boolean(translated) && !isMostlyBangla(translated);
+  return ok ? clean(translated) : '';
+}
+
 /**
  * Picks the text to read in the requested language: the original when the article is
  * already in that language, otherwise the stored translation (only if it really is in
@@ -342,8 +372,7 @@ export function buildScript(article: ArticleText, lang: 'bn' | 'en', mode: Speec
   const title = clean(pick(article.title, article.titleBn, article.titleEn));
   if (!title) return null;
   const summary = clean(pick(article.summary, article.summaryBn, article.summaryEn));
-  const body =
-    mode === 'full' ? clean(pick(article.content, article.contentBn, article.contentEn)) || summary : summary;
+  const body = mode === 'full' ? buildFullBody(article, lang) || summary : summary;
 
   const end = /[।.!?]$/.test(title) ? '' : lang === 'bn' ? '।' : '.';
   const text = body && body !== title ? `${title}${end}\n\n${body}` : `${title}${end}`;
@@ -374,7 +403,8 @@ export function planSegments(script: string): SpeechSegment[] {
   for (const text of splitSentences(script)) {
     const words = splitWords(text);
     if (words.length === 0) continue;
-    const full = segments.length === 0 ? current.length > 0 : length + text.length > SEGMENT_CHARS;
+    const limit = segments.length === 1 ? SECOND_SEGMENT_CHARS : SEGMENT_CHARS;
+    const full = segments.length === 0 ? current.length > 0 : length + text.length > limit;
     if (current.length > 0 && full) {
       segments.push({ sentences: current });
       current = [];

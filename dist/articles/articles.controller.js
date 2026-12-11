@@ -77,19 +77,19 @@ let ArticlesController = class ArticlesController {
         return this.articlesService.recordReading(userId, articleId, body.durationSecs);
     }
     async getSpeechPlan(id, query, userId) {
-        const segments = await this.speechService.getPlan(id, query.lang, query.mode ?? 'summary');
+        const segments = await this.speechService.getPlan(id, query.lang, query.mode ?? 'full');
         const ticket = await this.speechTickets.issue(userId, id);
         return { segments, version: SPEECH_CACHE_VERSION, ticket };
     }
     async getSpeechSegmentTiming(id, segment, query, res) {
         this.speechTickets.verify(query.t, id);
-        const timing = await this.speechService.getSegmentTiming(id, segment, query.voice, query.lang, query.mode ?? 'summary');
+        const timing = await this.speechService.getSegmentTiming(id, segment, query.voice, query.lang, query.mode ?? 'full');
         res.set({ 'Cache-Control': 'private, max-age=86400' });
         return timing;
     }
     async getSpeechSegment(id, segment, query, res) {
         this.speechTickets.verify(query.t, id);
-        const audio = await this.speechService.openSegmentAudio(id, segment, query.voice, query.lang, query.mode ?? 'summary');
+        const audio = await this.speechService.openSegmentAudio(id, segment, query.voice, query.lang, query.mode ?? 'full');
         if ('file' in audio) {
             res.set({ 'Content-Type': 'audio/wav', 'Cache-Control': 'private, max-age=86400' });
             return new StreamableFile(createReadStream(audio.file));

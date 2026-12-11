@@ -42,18 +42,18 @@ export declare class ArticlesController {
         };
     }>;
     findOne(id: string): Promise<{
-        source: {
-            id: string;
-            name: string;
-            domain: string;
-            reliabilityRating: number;
-        };
         topics: {
             id: string;
             articleId: string;
             topic: string;
             confidence: number;
         }[];
+        source: {
+            name: string;
+            id: string;
+            domain: string;
+            reliabilityRating: number;
+        };
         entities: {
             id: string;
             articleId: string;
@@ -65,19 +65,19 @@ export declare class ArticlesController {
             evidence: {
                 id: string;
                 evidence: string;
+                sourceUrl: string | null;
                 analysisId: string;
                 claim: string;
-                sourceUrl: string | null;
                 evidenceType: string;
             }[];
         } & {
             id: string;
-            modelVersion: string | null;
             createdAt: Date;
             articleId: string;
+            modelVersion: string | null;
+            bdImplications: string | null;
             whatChanged: string | null;
             whyItMatters: string | null;
-            bdImplications: string | null;
             firstOrderEffects: string[];
             secondOrderEffects: string[];
             risks: string[];
@@ -90,36 +90,36 @@ export declare class ArticlesController {
             whatToMonitor: string[];
         })[];
     } & {
-        content: string | null;
-        summary: string | null;
         id: string;
+        createdAt: Date;
+        updatedAt: Date;
+        summary: string | null;
+        status: import("@prisma/client").$Enums.ArticleStatus;
+        modelVersion: string | null;
+        titleBn: string | null;
+        summaryBn: string | null;
+        contentBn: string | null;
+        titleEn: string | null;
+        summaryEn: string | null;
+        contentEn: string | null;
+        title: string;
+        author: string | null;
+        content: string | null;
         sourceId: string;
         canonicalUrl: string;
         originalUrl: string;
-        title: string;
-        titleBn: string | null;
-        titleEn: string | null;
-        author: string | null;
-        summaryBn: string | null;
-        summaryEn: string | null;
-        contentBn: string | null;
-        contentEn: string | null;
         strategicQuestionsBn: import("@prisma/client/runtime/client").JsonValue | null;
         strategicQuestionsEn: import("@prisma/client/runtime/client").JsonValue | null;
         imageUrl: string | null;
         language: string;
         publishedAt: Date | null;
         ingestedAt: Date;
-        status: import("@prisma/client").$Enums.ArticleStatus;
         nationalScore: number;
         freshnessScore: number;
         qualityScore: number;
         isDuplicate: boolean;
         duplicateOfId: string | null;
         processingError: string | null;
-        modelVersion: string | null;
-        createdAt: Date;
-        updatedAt: Date;
     }>;
     translateArticle(id: string, body: TranslateArticleDto, userId?: string): Promise<{
         titleBn: string;
@@ -213,25 +213,25 @@ export declare class ArticlesController {
     save(userId: string, articleId: string): Promise<{
         id: string;
         createdAt: Date;
-        articleId: string;
         userId: string;
+        articleId: string;
     }>;
     unsave(userId: string, articleId: string): Promise<{
         message: string;
     }>;
     feedback(userId: string, articleId: string, body: ArticleFeedbackDto): Promise<{
-        type: import("@prisma/client").$Enums.FeedbackType;
         id: string;
         createdAt: Date;
-        articleId: string;
+        type: import("@prisma/client").$Enums.FeedbackType;
         userId: string;
+        articleId: string;
     }>;
     recordRead(userId: string, articleId: string, body: RecordReadDto): Promise<{
-        durationSecs: number | null;
         id: string;
         createdAt: Date;
-        articleId: string;
         userId: string;
+        articleId: string;
+        durationSecs: number | null;
     }>;
     getSpeechPlan(id: string, query: ArticleSpeechPlanQueryDto, userId: string): Promise<{
         segments: import("./article-speech.service.js").SpeechSegment[];

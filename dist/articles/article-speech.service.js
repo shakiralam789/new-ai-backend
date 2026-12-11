@@ -15,40 +15,55 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
+import { ArticlesService } from './articles.service.js';
 import { wavHeader } from '../ai/wav.js';
 import { alignSpeech } from './speech-align.js';
-const MAX_FULL_CHARS = 2500;
-const SEGMENT_CHARS = 400;
+const MAX_FULL_CHARS = 20_000;
+const SECOND_SEGMENT_CHARS = 400;
+const SEGMENT_CHARS = 900;
+const PLAN_TTL_MS = 10 * 60_000;
 export const SPEECH_CACHE_VERSION = 'v2';
 let ArticleSpeechService = ArticleSpeechService_1 = class ArticleSpeechService {
     prisma;
     aiService;
+    articles;
     logger = new Logger(ArticleSpeechService_1.name);
     cacheDir = join(process.cwd(), 'uploads', 'audio');
     inFlight = new Map();
-    constructor(prisma, aiService) {
+    constructor(prisma, aiService, articles) {
         this.prisma = prisma;
         this.aiService = aiService;
+        this.articles = articles;
     }
-    async getPlan(articleId, lang, mode) {
-        const article = await this.prisma.article.findUnique({
-            where: { id: articleId },
-            select: {
-                id: true,
-                language: true,
-                title: true,
-                summary: true,
-                content: true,
-                titleBn: true,
-                summaryBn: true,
-                contentBn: true,
-                titleEn: true,
-                summaryEn: true,
-                contentEn: true,
-            },
-        });
-        if (!article)
-            throw new NotFoundException('Article not found');
+    plans = new Map();
+    getPlan(articleId, lang, mode) {
+        const key = `${articleId}|${lang}|${mode}`;
+        const now = Date.now();
+        const hit = this.plans.get(key);
+        if (hit && now - hit.at < PLAN_TTL_MS)
+            return hit.segments;
+        for (const [k, v] of this.plans)
+            if (now - v.at >= PLAN_TTL_MS)
+                this.plans.delete(k);
+        const segments = this.buildPlan(articleId, lang, mode);
+        this.plans.set(key, { at: now, segments });
+        segments.catch(() => this.plans.delete(key));
+        return segments;
+    }
+    async buildPlan(articleId, lang, mode) {
+        const article = await this.articles.findById(articleId);
+        if (mode === 'full' && !buildFullBody(article, lang)) {
+            try {
+                const t = await this.articles.translateArticle(articleId, lang);
+                if (lang === 'en')
+                    article.contentEn = t?.contentEn ?? article.contentEn;
+                else
+                    article.contentBn = t?.contentBn ?? article.contentBn;
+            }
+            catch (err) {
+                this.logger.warn(`No ${lang} translation to read for ${articleId}: ${err.message}`);
+            }
+        }
         const script = buildScript(article, lang, mode);
         if (!script) {
             throw new UnprocessableEntityException({
@@ -172,7 +187,8 @@ let ArticleSpeechService = ArticleSpeechService_1 = class ArticleSpeechService {
 ArticleSpeechService = ArticleSpeechService_1 = __decorate([
     Injectable(),
     __metadata("design:paramtypes", [PrismaService,
-        AiService])
+        AiService,
+        ArticlesService])
 ], ArticleSpeechService);
 export { ArticleSpeechService };
 async function writeAtomic(file, data) {
@@ -215,6 +231,14 @@ function cutAtSentence(text, max) {
     const end = Math.max(slice.lastIndexOf('। '), slice.lastIndexOf('. '), slice.lastIndexOf('? '), slice.lastIndexOf('! '));
     return end > max * 0.5 ? slice.slice(0, end + 1) : slice;
 }
+function buildFullBody(article, lang) {
+    const original = article.language === 'bn' || isMostlyBangla(article.title) ? 'bn' : 'en';
+    if (lang === original)
+        return clean(article.content);
+    const translated = lang === 'bn' ? article.contentBn : article.contentEn;
+    const ok = lang === 'bn' ? isMostlyBangla(translated) : Boolean(translated) && !isMostlyBangla(translated);
+    return ok ? clean(translated) : '';
+}
 export function buildScript(article, lang, mode) {
     const original = article.language === 'bn' || isMostlyBangla(article.title) ? 'bn' : 'en';
     const fits = (t) => (lang === 'bn' ? isMostlyBangla(t) : Boolean(t) && !isMostlyBangla(t));
@@ -228,7 +252,7 @@ export function buildScript(article, lang, mode) {
     if (!title)
         return null;
     const summary = clean(pick(article.summary, article.summaryBn, article.summaryEn));
-    const body = mode === 'full' ? clean(pick(article.content, article.contentBn, article.contentEn)) || summary : summary;
+    const body = mode === 'full' ? buildFullBody(article, lang) || summary : summary;
     const end = /[।.!?]$/.test(title) ? '' : lang === 'bn' ? '।' : '.';
     const text = body && body !== title ? `${title}${end}\n\n${body}` : `${title}${end}`;
     return cutAtSentence(text, mode === 'full' ? MAX_FULL_CHARS : 1200);
@@ -250,7 +274,8 @@ export function planSegments(script) {
         const words = splitWords(text);
         if (words.length === 0)
             continue;
-        const full = segments.length === 0 ? current.length > 0 : length + text.length > SEGMENT_CHARS;
+        const limit = segments.length === 1 ? SECOND_SEGMENT_CHARS : SEGMENT_CHARS;
+        const full = segments.length === 0 ? current.length > 0 : length + text.length > limit;
         if (current.length > 0 && full) {
             segments.push({ sentences: current });
             current = [];
