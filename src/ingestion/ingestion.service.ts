@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService, IntelligenceDossier } from '../ai/ai.service.js';
 import Parser from 'rss-parser';
 import { fetchPageHtml } from '../common/http/fetch-page.js';
+import { fetchPageDescription } from '../common/http/page-description.js';
 
 interface FeedItem {
   title?: string;
@@ -559,7 +560,11 @@ export class IngestionService implements OnModuleInit {
 
           // Extract content & lead
           const rawContent = item['content:encoded'] || item.content || item.description || item.contentSnippet || '';
-          const cleanText = this.cleanHtml(rawContent);
+          // Video posts (e.g. Prothom Alo "bytes") put only a link in the description:
+          // links are not article text, and a link alone means there is no text at all.
+          let cleanText = withoutLinks(this.cleanHtml(rawContent));
+          // No text in the feed (e.g. a video post): use the publisher's page description.
+          if (!cleanText) cleanText = (await fetchPageDescription(link, title)) ?? '';
           const summary = cleanText.length > 280 ? cleanText.slice(0, 280) + '...' : cleanText;
           const pubDate = item.pubDate ? new Date(item.pubDate) : new Date();
           // Filter out stale archive articles from RSS (only ingest real fresh articles from the current cycle)
@@ -593,9 +598,9 @@ export class IngestionService implements OnModuleInit {
           const fullContent = cleanText;
 
           let titleBn = isBangla ? title : null;
-          let summaryBn = isBangla ? summary : null;
+          let summaryBn = isBangla ? summary || null : null;
           let titleEn = !isBangla ? title : null;
-          let summaryEn = !isBangla ? summary : null;
+          let summaryEn = !isBangla ? summary || null : null;
 
           if (!isBangla && this.aiService.isAvailable()) {
             try {
@@ -605,7 +610,8 @@ export class IngestionService implements OnModuleInit {
               });
               if (trans?.titleBn) {
                 titleBn = trans.titleBn;
-                summaryBn = trans.summaryBn || null;
+                // No source summary means nothing to translate; never keep an invented one.
+                summaryBn = summary ? trans.summaryBn || null : null;
               }
             } catch (err: any) {
               this.logger.warn(`AI translation to Bangla during ingestion failed: ${err.message}`);
@@ -618,7 +624,8 @@ export class IngestionService implements OnModuleInit {
               });
               if (transEn?.titleEn) {
                 titleEn = transEn.titleEn;
-                summaryEn = transEn.summaryEn || null;
+                // No source summary means nothing to translate; never keep an invented one.
+                summaryEn = summary ? transEn.summaryEn || null : null;
               }
             } catch (err: any) {
               this.logger.warn(`AI translation to English during ingestion failed: ${err.message}`);
@@ -636,10 +643,10 @@ export class IngestionService implements OnModuleInit {
                 title,
                 titleBn,
                 titleEn,
-                summary,
+                summary: summary || null,
                 summaryBn,
                 summaryEn,
-                content: fullContent.slice(0, 10000),
+                content: fullContent.slice(0, 10000) || null,
                 imageUrl,
                 language: isBangla ? 'bn' : (source.language || 'en'),
                 status: 'PUBLISHED',
@@ -760,3 +767,14 @@ export class IngestionService implements OnModuleInit {
   }
 }
 
+/**
+ * Removes web links from feed text. Returns '' when nothing but links (or stray symbols) is
+ * left, so a link is never stored, shown or read aloud as an article's summary.
+ */
+export function withoutLinks(text: string): string {
+  const stripped = text
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return /[\p{L}\p{M}\p{N}]{3,}/u.test(stripped) ? stripped : '';
+}

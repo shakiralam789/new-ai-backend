@@ -13,6 +13,7 @@ import { ConfigService } from '@nestjs/config';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
 import { AiUsageService } from './ai-usage.service.js';
+import { toWav } from './wav.js';
 function isMostlyBangla(text) {
     const bangla = text.match(/[\u0980-\u09FF]/g)?.length ?? 0;
     return bangla > text.length * 0.3;
@@ -102,6 +103,108 @@ let AiService = AiService_1 = class AiService {
             errorMessage: ok ? null : 'All free translation providers failed',
             metadata: { title: title.slice(0, 60) },
         });
+    }
+    ttsModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview'];
+    async synthesizeSpeech(text, voiceName, lang, metadata = {}, onAudio) {
+        const apiKey = this.config.get('GEMINI_API_KEY')?.trim();
+        if (!apiKey || !text.trim())
+            return null;
+        let startedStreaming = false;
+        for (const model of this.ttsModels) {
+            if (this.isModelPaused(model))
+                continue;
+            const startedAt = Date.now();
+            try {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`, {
+                    method: 'POST',
+                    headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text }] }],
+                        generationConfig: {
+                            responseModalities: ['AUDIO'],
+                            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+                        },
+                    }),
+                    signal: AbortSignal.timeout(90_000),
+                });
+                if (!res.ok || !res.body) {
+                    const e = (await res.json().catch(() => null))?.error;
+                    throw new Error(`[${res.status}] ${e?.status ?? ''} ${e?.message ?? res.statusText} ${JSON.stringify(e?.details ?? '')}`);
+                }
+                const pieces = [];
+                let mimeType = '';
+                let body = null;
+                let pending = '';
+                const decoder = new TextDecoder();
+                const handleEvent = (event) => {
+                    const line = event.split('\n').find((l) => l.startsWith('data:'));
+                    if (!line)
+                        return;
+                    const chunk = JSON.parse(line.slice(5));
+                    if (chunk?.error)
+                        throw new Error(`[stream] ${chunk.error.status ?? ''} ${chunk.error.message ?? ''}`);
+                    body = chunk;
+                    const inline = chunk?.candidates?.[0]?.content?.parts?.find((part) => part?.inlineData?.data)?.inlineData;
+                    if (!inline)
+                        return;
+                    const pcm = Buffer.from(inline.data, 'base64');
+                    mimeType ||= String(inline.mimeType || '');
+                    pieces.push(pcm);
+                    startedStreaming = true;
+                    onAudio?.(pcm, mimeType);
+                };
+                for await (const bytes of res.body) {
+                    pending += decoder.decode(bytes, { stream: true }).replace(/\r/g, '');
+                    let split;
+                    while ((split = pending.indexOf('\n\n')) >= 0) {
+                        handleEvent(pending.slice(0, split));
+                        pending = pending.slice(split + 2);
+                    }
+                }
+                if (pending.trim())
+                    handleEvent(pending);
+                if (pieces.length === 0)
+                    throw new Error('No audio returned');
+                const audio = toWav(Buffer.concat(pieces), mimeType);
+                const usage = body?.usageMetadata ?? {};
+                void this.usage.recordRequest({
+                    provider: 'Google Gemini',
+                    model,
+                    operation: 'article-speech',
+                    callingModule: 'ai.service',
+                    status: 'SUCCESS',
+                    inputTokens: usage.promptTokenCount ?? 0,
+                    outputTokens: usage.candidatesTokenCount ?? 0,
+                    totalTokens: usage.totalTokenCount ?? 0,
+                    responseTimeMs: Date.now() - startedAt,
+                    cacheStatus: 'MISS',
+                    actualApiCalled: true,
+                    metadata: { ...metadata, voice: voiceName, lang, chars: text.length },
+                });
+                return audio;
+            }
+            catch (err) {
+                void this.usage.recordRequest({
+                    provider: 'Google Gemini',
+                    model,
+                    operation: 'article-speech',
+                    callingModule: 'ai.service',
+                    status: 'FAILED',
+                    inputTokens: 0,
+                    outputTokens: 0,
+                    totalTokens: 0,
+                    responseTimeMs: Date.now() - startedAt,
+                    cacheStatus: 'MISS',
+                    actualApiCalled: true,
+                    errorMessage: String(err?.message || err).slice(0, 500),
+                    metadata: { ...metadata, voice: voiceName, lang },
+                });
+                this.handleGeminiError(model, err, 'text-to-speech');
+                if (startedStreaming)
+                    return null;
+            }
+        }
+        return null;
     }
     isModelPaused(modelName) {
         return (this.modelPausedUntil.get(modelName) ?? 0) > Date.now();

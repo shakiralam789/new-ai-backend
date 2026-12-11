@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
 import { AiUsageService, type RecordAiLogParams } from './ai-usage.service.js';
+import { toWav } from './wav.js';
 
 export interface IntelligenceDossier {
   whatHappened: string;
@@ -16,7 +17,6 @@ export interface IntelligenceDossier {
   sentiment?: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL';
   modelVersion?: string;
 }
-
 
 /** True when more than 30% of the characters are Bangla script. */
 function isMostlyBangla(text: string): boolean {
@@ -138,6 +138,127 @@ export class AiService {
       errorMessage: ok ? null : 'All free translation providers failed',
       metadata: { title: title.slice(0, 60) },
     });
+  }
+
+  /** Gemini text-to-speech models, tried in order. They have their own quota, separate from text models. */
+  private readonly ttsModels = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview'];
+
+  /**
+   * Reads `text` aloud with a Gemini prebuilt voice and returns WAV audio, or null when
+   * no TTS model is available (quota, outage, no key). Callers then fall back to the
+   * browser's own voice. Rate-limited models are paused like the text models.
+   *
+   * Audio is streamed: `onAudio` receives raw PCM pieces as Gemini produces them (the first
+   * arrives in about a second), so playback can start long before the whole clip is done.
+   * Another model is tried only if a model fails before sending any audio.
+   */
+  async synthesizeSpeech(
+    text: string,
+    voiceName: string,
+    lang: 'bn' | 'en',
+    metadata: Record<string, unknown> = {},
+    onAudio?: (pcm: Buffer, mimeType: string) => void,
+  ): Promise<Buffer | null> {
+    const apiKey = this.config.get<string>('GEMINI_API_KEY')?.trim();
+    if (!apiKey || !text.trim()) return null;
+
+    let startedStreaming = false;
+    for (const model of this.ttsModels) {
+      if (this.isModelPaused(model)) continue;
+      const startedAt = Date.now();
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+          {
+            method: 'POST',
+            headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              // Only the article text: a style instruction in the prompt is sometimes read out loud.
+              contents: [{ parts: [{ text }] }],
+              generationConfig: {
+                responseModalities: ['AUDIO'],
+                speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
+              },
+            }),
+            signal: AbortSignal.timeout(90_000),
+          },
+        );
+        if (!res.ok || !res.body) {
+          const e = ((await res.json().catch(() => null)) as any)?.error;
+          // Keep status and details (retryDelay) so handleGeminiError can pause the model.
+          throw new Error(`[${res.status}] ${e?.status ?? ''} ${e?.message ?? res.statusText} ${JSON.stringify(e?.details ?? '')}`);
+        }
+
+        // Server-sent events: each `data:` line is a JSON chunk with a piece of audio.
+        const pieces: Buffer[] = [];
+        let mimeType = '';
+        let body: any = null;
+        let pending = '';
+        const decoder = new TextDecoder();
+        const handleEvent = (event: string) => {
+          const line = event.split('\n').find((l) => l.startsWith('data:'));
+          if (!line) return;
+          const chunk = JSON.parse(line.slice(5));
+          if (chunk?.error) throw new Error(`[stream] ${chunk.error.status ?? ''} ${chunk.error.message ?? ''}`);
+          body = chunk;
+          const inline = chunk?.candidates?.[0]?.content?.parts?.find((part: any) => part?.inlineData?.data)?.inlineData;
+          if (!inline) return;
+          const pcm = Buffer.from(inline.data, 'base64');
+          mimeType ||= String(inline.mimeType || '');
+          pieces.push(pcm);
+          startedStreaming = true;
+          onAudio?.(pcm, mimeType);
+        };
+        for await (const bytes of res.body as unknown as AsyncIterable<Uint8Array>) {
+          pending += decoder.decode(bytes, { stream: true }).replace(/\r/g, '');
+          let split: number;
+          while ((split = pending.indexOf('\n\n')) >= 0) {
+            handleEvent(pending.slice(0, split));
+            pending = pending.slice(split + 2);
+          }
+        }
+        if (pending.trim()) handleEvent(pending);
+        if (pieces.length === 0) throw new Error('No audio returned');
+
+        const audio = toWav(Buffer.concat(pieces), mimeType);
+        const usage = body?.usageMetadata ?? {};
+        void this.usage.recordRequest({
+          provider: 'Google Gemini',
+          model,
+          operation: 'article-speech',
+          callingModule: 'ai.service',
+          status: 'SUCCESS',
+          inputTokens: usage.promptTokenCount ?? 0,
+          outputTokens: usage.candidatesTokenCount ?? 0,
+          totalTokens: usage.totalTokenCount ?? 0,
+          responseTimeMs: Date.now() - startedAt,
+          cacheStatus: 'MISS',
+          actualApiCalled: true,
+          metadata: { ...metadata, voice: voiceName, lang, chars: text.length },
+        });
+        return audio;
+      } catch (err: any) {
+        void this.usage.recordRequest({
+          provider: 'Google Gemini',
+          model,
+          operation: 'article-speech',
+          callingModule: 'ai.service',
+          status: 'FAILED',
+          inputTokens: 0,
+          outputTokens: 0,
+          totalTokens: 0,
+          responseTimeMs: Date.now() - startedAt,
+          cacheStatus: 'MISS',
+          actualApiCalled: true,
+          errorMessage: String(err?.message || err).slice(0, 500),
+          metadata: { ...metadata, voice: voiceName, lang },
+        });
+        this.handleGeminiError(model, err, 'text-to-speech');
+        // Part of the audio was already sent on; another model would read it differently.
+        if (startedStreaming) return null;
+      }
+    }
+    return null;
   }
 
   private isModelPaused(modelName: string): boolean {

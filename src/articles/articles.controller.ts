@@ -1,12 +1,18 @@
 import {
-  Controller, Get, Post, Delete, Param, Query, Body,
+  Controller, Get, Post, Delete, Param, ParseIntPipe, Query, Body, Res, StreamableFile,
   HttpCode, HttpStatus, NotFoundException,
 } from '@nestjs/common';
+import { createReadStream } from 'node:fs';
+import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ArticlesService } from './articles.service.js';
+import { ArticleSpeechService, SPEECH_CACHE_VERSION } from './article-speech.service.js';
+import { SpeechTicketService } from './speech-ticket.service.js';
 import { CurrentUser, Public, RateLimit } from '../common/decorators/index.js';
 import {
   ArticleFeedbackDto,
+  ArticleSpeechPlanQueryDto,
+  ArticleSpeechQueryDto,
   ChatWithArticleDto,
   RecordReadDto,
   TranslateArticleDto,
@@ -21,7 +27,11 @@ function toPositiveInt(value: string | undefined, fallback: number, max = Number
 @ApiTags('Articles')
 @Controller('api/v1/articles')
 export class ArticlesController {
-  constructor(private readonly articlesService: ArticlesService) {}
+  constructor(
+    private readonly articlesService: ArticlesService,
+    private readonly speechService: ArticleSpeechService,
+    private readonly speechTickets: SpeechTicketService,
+  ) {}
 
   @Public()
   @Get()
@@ -149,6 +159,67 @@ export class ArticlesController {
     @Body() body: RecordReadDto,
   ) {
     return this.articlesService.recordReading(userId, articleId, body.durationSecs);
+  }
+
+  /**
+   * The sentences and words to read aloud, grouped into audio segments. Needs no AI, so the
+   * player can map words to the page right away and fall back to the device voice.
+   * Signed-in users only; returns the ticket the audio and timing URLs must carry.
+   */
+  @RateLimit(120)
+  @Get(':id/speech/plan')
+  @ApiOperation({ summary: 'Sentences of the read-aloud script, grouped into audio segments (signed-in users)' })
+  async getSpeechPlan(
+    @Param('id') id: string,
+    @Query() query: ArticleSpeechPlanQueryDto,
+    @CurrentUser('id') userId: string,
+  ) {
+    const segments = await this.speechService.getPlan(id, query.lang, query.mode ?? 'summary');
+    const ticket = await this.speechTickets.issue(userId, id);
+    return { segments, version: SPEECH_CACHE_VERSION, ticket };
+  }
+
+  /**
+   * One segment of the article read aloud by a Gemini voice (WAV). A segment being generated
+   * is streamed as it is produced; the player fetches the next segments while one plays.
+   * Audio is generated once per voice, language and text, then served from cache.
+   * 503 TTS_UNAVAILABLE means: use the device voice.
+   */
+  @Public()
+  @RateLimit(120)
+  @Get(':id/speech/:segment/timing')
+  @ApiOperation({ summary: 'When each sentence and word of a speech segment is spoken (seconds)' })
+  async getSpeechSegmentTiming(
+    @Param('id') id: string,
+    @Param('segment', ParseIntPipe) segment: number,
+    @Query() query: ArticleSpeechQueryDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    this.speechTickets.verify(query.t, id);
+    const timing = await this.speechService.getSegmentTiming(id, segment, query.voice, query.lang, query.mode ?? 'summary');
+    res.set({ 'Cache-Control': 'private, max-age=86400' });
+    return timing;
+  }
+
+  @Public()
+  @RateLimit(120)
+  @Get(':id/speech/:segment')
+  @ApiOperation({ summary: 'One segment of the article read aloud with an AI voice (audio/wav)' })
+  async getSpeechSegment(
+    @Param('id') id: string,
+    @Param('segment', ParseIntPipe) segment: number,
+    @Query() query: ArticleSpeechQueryDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    this.speechTickets.verify(query.t, id);
+    const audio = await this.speechService.openSegmentAudio(id, segment, query.voice, query.lang, query.mode ?? 'summary');
+    if ('file' in audio) {
+      res.set({ 'Content-Type': 'audio/wav', 'Cache-Control': 'private, max-age=86400' });
+      return new StreamableFile(createReadStream(audio.file));
+    }
+    // Still being generated: stream it as it arrives (not cacheable, it has no final length yet).
+    res.set({ 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' });
+    return new StreamableFile(audio.stream);
   }
 
   @Public()

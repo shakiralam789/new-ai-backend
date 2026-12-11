@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import Parser from 'rss-parser';
 import { fetchPageHtml } from '../common/http/fetch-page.js';
+import { fetchPageDescription } from '../common/http/page-description.js';
 let IngestionService = IngestionService_1 = class IngestionService {
     prisma;
     aiService;
@@ -470,7 +471,9 @@ let IngestionService = IngestionService_1 = class IngestionService {
                     if (existing)
                         continue;
                     const rawContent = item['content:encoded'] || item.content || item.description || item.contentSnippet || '';
-                    const cleanText = this.cleanHtml(rawContent);
+                    let cleanText = withoutLinks(this.cleanHtml(rawContent));
+                    if (!cleanText)
+                        cleanText = (await fetchPageDescription(link, title)) ?? '';
                     const summary = cleanText.length > 280 ? cleanText.slice(0, 280) + '...' : cleanText;
                     const pubDate = item.pubDate ? new Date(item.pubDate) : new Date();
                     if (isNaN(pubDate.getTime()) || (Date.now() - pubDate.getTime() > 28 * 60 * 60 * 1000)) {
@@ -494,9 +497,9 @@ let IngestionService = IngestionService_1 = class IngestionService {
                     const isBangla = source.language === 'bn' || /[\u0980-\u09FF]/.test(title);
                     const fullContent = cleanText;
                     let titleBn = isBangla ? title : null;
-                    let summaryBn = isBangla ? summary : null;
+                    let summaryBn = isBangla ? summary || null : null;
                     let titleEn = !isBangla ? title : null;
-                    let summaryEn = !isBangla ? summary : null;
+                    let summaryEn = !isBangla ? summary || null : null;
                     if (!isBangla && this.aiService.isAvailable()) {
                         try {
                             const trans = await this.aiService.translateArticleToBangla({
@@ -505,7 +508,7 @@ let IngestionService = IngestionService_1 = class IngestionService {
                             });
                             if (trans?.titleBn) {
                                 titleBn = trans.titleBn;
-                                summaryBn = trans.summaryBn || null;
+                                summaryBn = summary ? trans.summaryBn || null : null;
                             }
                         }
                         catch (err) {
@@ -520,7 +523,7 @@ let IngestionService = IngestionService_1 = class IngestionService {
                             });
                             if (transEn?.titleEn) {
                                 titleEn = transEn.titleEn;
-                                summaryEn = transEn.summaryEn || null;
+                                summaryEn = summary ? transEn.summaryEn || null : null;
                             }
                         }
                         catch (err) {
@@ -536,10 +539,10 @@ let IngestionService = IngestionService_1 = class IngestionService {
                                 title,
                                 titleBn,
                                 titleEn,
-                                summary,
+                                summary: summary || null,
                                 summaryBn,
                                 summaryEn,
-                                content: fullContent.slice(0, 10000),
+                                content: fullContent.slice(0, 10000) || null,
                                 imageUrl,
                                 language: isBangla ? 'bn' : (source.language || 'en'),
                                 status: 'PUBLISHED',
@@ -658,4 +661,11 @@ IngestionService = IngestionService_1 = __decorate([
         AiService])
 ], IngestionService);
 export { IngestionService };
+export function withoutLinks(text) {
+    const stripped = text
+        .replace(/(?:https?:\/\/|www\.)\S+/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return /[\p{L}\p{M}\p{N}]{3,}/u.test(stripped) ? stripped : '';
+}
 //# sourceMappingURL=ingestion.service.js.map

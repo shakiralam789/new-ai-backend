@@ -51,3 +51,4 @@ export declare class IngestionService implements OnModuleInit {
         dossier: IntelligenceDossier;
     }>;
 }
+export declare function withoutLinks(text: string): string;

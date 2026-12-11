@@ -24,6 +24,8 @@ export declare class AiService {
     private handleGeminiError;
     private trackedModel;
     private recordFallbackTranslation;
+    private readonly ttsModels;
+    synthesizeSpeech(text: string, voiceName: string, lang: 'bn' | 'en', metadata?: Record<string, unknown>, onAudio?: (pcm: Buffer, mimeType: string) => void): Promise<Buffer | null>;
     private isModelPaused;
     private isGeminiAvailable;
     constructor(config: ConfigService, cache: AiCacheService, usage: AiUsageService);

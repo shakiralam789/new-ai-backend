@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
 import { fetchPageHtml } from '../common/http/fetch-page.js';
+import { fetchPageDescription } from '../common/http/page-description.js';
 
 /** How recent an interest-matched article must be to rank ahead of the general feed. */
 const PRIORITY_WINDOW_HOURS = 72;
@@ -576,6 +577,31 @@ export class ArticlesService implements OnModuleInit {
             data: { content: enriched },
           })
           .catch((err) => this.logger.warn(`Failed to persist hydrated article content: ${err.message}`));
+      }
+    }
+
+    // No text at all (e.g. a video post whose feed gave only a link): use the publisher's
+    // own page description as the summary, once, and drop translations made without it.
+    if (!article.summary?.trim() && !article.content?.trim()) {
+      const description = await fetchPageDescription(article.canonicalUrl, article.title);
+      if (description) {
+        const isBangla = article.language === 'bn' || /[\u0980-\u09FF]/.test(article.title);
+        const data = {
+          summary: description,
+          summaryBn: isBangla ? description : null,
+          summaryEn: isBangla ? null : description,
+          contentBn: null,
+          contentEn: null,
+        };
+        Object.assign(article, data);
+        this.logger.log(`📝 Used page description as summary for article ${article.id}`);
+        await this.prisma.article
+          .update({ where: { id: article.id }, data })
+          .catch((err) => this.logger.warn(`Failed to save page description: ${err.message}`));
+        // Cached translations were made from the headline alone.
+        await Promise.all(
+          ['bn', 'en'].map((lang) => this.cache.delete(`ai:coalesce:translate:${article.id}:${lang}`).catch(() => undefined)),
+        );
       }
     }
 

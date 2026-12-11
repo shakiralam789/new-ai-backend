@@ -9,6 +9,7 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 };
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateNested, } from 'class-validator';
+import { SPEECH_MODES, SPEECH_VOICES } from '../speech-voices.js';
 export class TranslateArticleDto {
     targetLang;
 }
@@ -70,4 +71,49 @@ __decorate([
     IsIn(['bn', 'en']),
     __metadata("design:type", String)
 ], ChatWithArticleDto.prototype, "lang", void 0);
+export class ArticleSpeechPlanQueryDto {
+    lang;
+    mode;
+}
+__decorate([
+    IsIn(['bn', 'en']),
+    __metadata("design:type", String)
+], ArticleSpeechPlanQueryDto.prototype, "lang", void 0);
+__decorate([
+    IsOptional(),
+    IsIn(SPEECH_MODES),
+    __metadata("design:type", String)
+], ArticleSpeechPlanQueryDto.prototype, "mode", void 0);
+export class ArticleSpeechQueryDto {
+    voice;
+    v;
+    t;
+    lang;
+    mode;
+}
+__decorate([
+    IsIn(SPEECH_VOICES),
+    __metadata("design:type", String)
+], ArticleSpeechQueryDto.prototype, "voice", void 0);
+__decorate([
+    IsOptional(),
+    IsString(),
+    MaxLength(10),
+    __metadata("design:type", String)
+], ArticleSpeechQueryDto.prototype, "v", void 0);
+__decorate([
+    IsOptional(),
+    IsString(),
+    MaxLength(1000),
+    __metadata("design:type", String)
+], ArticleSpeechQueryDto.prototype, "t", void 0);
+__decorate([
+    IsIn(['bn', 'en']),
+    __metadata("design:type", String)
+], ArticleSpeechQueryDto.prototype, "lang", void 0);
+__decorate([
+    IsOptional(),
+    IsIn(SPEECH_MODES),
+    __metadata("design:type", String)
+], ArticleSpeechQueryDto.prototype, "mode", void 0);
 //# sourceMappingURL=articles.dto.js.map

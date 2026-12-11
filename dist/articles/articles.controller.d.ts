@@ -1,8 +1,14 @@
+import { StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 import { ArticlesService } from './articles.service.js';
-import { ArticleFeedbackDto, ChatWithArticleDto, RecordReadDto, TranslateArticleDto } from './dto/articles.dto.js';
+import { ArticleSpeechService } from './article-speech.service.js';
+import { SpeechTicketService } from './speech-ticket.service.js';
+import { ArticleFeedbackDto, ArticleSpeechPlanQueryDto, ArticleSpeechQueryDto, ChatWithArticleDto, RecordReadDto, TranslateArticleDto } from './dto/articles.dto.js';
 export declare class ArticlesController {
     private readonly articlesService;
-    constructor(articlesService: ArticlesService);
+    private readonly speechService;
+    private readonly speechTickets;
+    constructor(articlesService: ArticlesService, speechService: ArticleSpeechService, speechTickets: SpeechTicketService);
     findAll(page?: string, limit?: string, topic?: string, sourceId?: string, search?: string, lang?: string, date?: string): Promise<{
         data: any[];
         meta: {
@@ -36,18 +42,18 @@ export declare class ArticlesController {
         };
     }>;
     findOne(id: string): Promise<{
+        source: {
+            id: string;
+            name: string;
+            domain: string;
+            reliabilityRating: number;
+        };
         topics: {
             id: string;
             articleId: string;
             topic: string;
             confidence: number;
         }[];
-        source: {
-            name: string;
-            id: string;
-            domain: string;
-            reliabilityRating: number;
-        };
         entities: {
             id: string;
             articleId: string;
@@ -66,12 +72,12 @@ export declare class ArticlesController {
             }[];
         } & {
             id: string;
+            modelVersion: string | null;
             createdAt: Date;
             articleId: string;
-            modelVersion: string | null;
-            bdImplications: string | null;
             whatChanged: string | null;
             whyItMatters: string | null;
+            bdImplications: string | null;
             firstOrderEffects: string[];
             secondOrderEffects: string[];
             risks: string[];
@@ -84,36 +90,36 @@ export declare class ArticlesController {
             whatToMonitor: string[];
         })[];
     } & {
-        id: string;
-        createdAt: Date;
-        updatedAt: Date;
-        summary: string | null;
-        status: import("@prisma/client").$Enums.ArticleStatus;
-        modelVersion: string | null;
-        titleBn: string | null;
-        summaryBn: string | null;
-        contentBn: string | null;
-        titleEn: string | null;
-        summaryEn: string | null;
-        contentEn: string | null;
-        title: string;
-        author: string | null;
         content: string | null;
+        summary: string | null;
+        id: string;
         sourceId: string;
         canonicalUrl: string;
         originalUrl: string;
+        title: string;
+        titleBn: string | null;
+        titleEn: string | null;
+        author: string | null;
+        summaryBn: string | null;
+        summaryEn: string | null;
+        contentBn: string | null;
+        contentEn: string | null;
         strategicQuestionsBn: import("@prisma/client/runtime/client").JsonValue | null;
         strategicQuestionsEn: import("@prisma/client/runtime/client").JsonValue | null;
         imageUrl: string | null;
         language: string;
         publishedAt: Date | null;
         ingestedAt: Date;
+        status: import("@prisma/client").$Enums.ArticleStatus;
         nationalScore: number;
         freshnessScore: number;
         qualityScore: number;
         isDuplicate: boolean;
         duplicateOfId: string | null;
         processingError: string | null;
+        modelVersion: string | null;
+        createdAt: Date;
+        updatedAt: Date;
     }>;
     translateArticle(id: string, body: TranslateArticleDto, userId?: string): Promise<{
         titleBn: string;
@@ -207,26 +213,33 @@ export declare class ArticlesController {
     save(userId: string, articleId: string): Promise<{
         id: string;
         createdAt: Date;
-        userId: string;
         articleId: string;
+        userId: string;
     }>;
     unsave(userId: string, articleId: string): Promise<{
         message: string;
     }>;
     feedback(userId: string, articleId: string, body: ArticleFeedbackDto): Promise<{
+        type: import("@prisma/client").$Enums.FeedbackType;
         id: string;
         createdAt: Date;
-        type: import("@prisma/client").$Enums.FeedbackType;
-        userId: string;
         articleId: string;
+        userId: string;
     }>;
     recordRead(userId: string, articleId: string, body: RecordReadDto): Promise<{
+        durationSecs: number | null;
         id: string;
         createdAt: Date;
-        userId: string;
         articleId: string;
-        durationSecs: number | null;
+        userId: string;
     }>;
+    getSpeechPlan(id: string, query: ArticleSpeechPlanQueryDto, userId: string): Promise<{
+        segments: import("./article-speech.service.js").SpeechSegment[];
+        version: string;
+        ticket: string;
+    }>;
+    getSpeechSegmentTiming(id: string, segment: number, query: ArticleSpeechQueryDto, res: Response): Promise<import("./speech-align.js").SegmentTiming>;
+    getSpeechSegment(id: string, segment: number, query: ArticleSpeechQueryDto, res: Response): Promise<StreamableFile>;
     getStrategicQuestions(id: string, lang?: string): Promise<{
         questions: any;
         suggestedInquiries: any;

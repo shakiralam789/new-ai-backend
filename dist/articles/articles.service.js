@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { AiService } from '../ai/ai.service.js';
 import { AiCacheService } from '../ai-cache/ai-cache.service.js';
 import { fetchPageHtml } from '../common/http/fetch-page.js';
+import { fetchPageDescription } from '../common/http/page-description.js';
 const PRIORITY_WINDOW_HOURS = 72;
 let ArticlesService = ArticlesService_1 = class ArticlesService {
     prisma;
@@ -454,6 +455,25 @@ let ArticlesService = ArticlesService_1 = class ArticlesService {
                     data: { content: enriched },
                 })
                     .catch((err) => this.logger.warn(`Failed to persist hydrated article content: ${err.message}`));
+            }
+        }
+        if (!article.summary?.trim() && !article.content?.trim()) {
+            const description = await fetchPageDescription(article.canonicalUrl, article.title);
+            if (description) {
+                const isBangla = article.language === 'bn' || /[\u0980-\u09FF]/.test(article.title);
+                const data = {
+                    summary: description,
+                    summaryBn: isBangla ? description : null,
+                    summaryEn: isBangla ? null : description,
+                    contentBn: null,
+                    contentEn: null,
+                };
+                Object.assign(article, data);
+                this.logger.log(`📝 Used page description as summary for article ${article.id}`);
+                await this.prisma.article
+                    .update({ where: { id: article.id }, data })
+                    .catch((err) => this.logger.warn(`Failed to save page description: ${err.message}`));
+                await Promise.all(['bn', 'en'].map((lang) => this.cache.delete(`ai:coalesce:translate:${article.id}:${lang}`).catch(() => undefined)));
             }
         }
         if (!article.imageUrl && article.canonicalUrl) {
